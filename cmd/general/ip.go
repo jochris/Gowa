@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 )
 
 var (
@@ -81,7 +82,7 @@ func handleIP(ctx *command.Context) error {
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 Gowa-Bot/1.0")
 
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := util.SharedHTTPClient(15 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return ctx.Reply("❌ Gagal menghubungi server IP lookup: " + err.Error())
@@ -240,26 +241,6 @@ func extractTargetHost(ctx *command.Context) string {
 		if doc := quotedMsg.GetDocumentMessage(); doc != nil {
 			if h := extractHost(doc.GetCaption()); h != "" {
 				return h
-			}
-		}
-	}
-
-	ci := ctx.GetContextInfo()
-	if ci != nil && ci.GetQuotedMessage() != nil {
-		rawQuoted := command.UnwrapMessage(ci.GetQuotedMessage())
-		if rawQuoted != nil {
-			if ext := rawQuoted.GetExtendedTextMessage(); ext != nil {
-				if h := extractHost(ext.GetText()); h != "" {
-					return h
-				}
-				if h := extractHost(ext.GetMatchedText()); h != "" {
-					return h
-				}
-			}
-			if conv := rawQuoted.GetConversation(); conv != "" {
-				if h := extractHost(conv); h != "" {
-					return h
-				}
 			}
 		}
 	}

@@ -23,7 +23,7 @@ func init() {
 }
 
 func handleExec(ctx *command.Context) error {
-	if !ctx.IsOwner {
+	if !ctx.IsOwner || ctx.IsSubBot {
 		return nil
 	}
 
@@ -62,8 +62,9 @@ func handleExec(ctx *command.Context) error {
 			result = "_Selesai tanpa output._"
 		}
 	} else {
-		if len(result) > 4000 {
-			result = result[:4000] + "\n_... (output dipotong)_"
+		runes := []rune(result)
+		if len(runes) > 4000 {
+			result = string(runes[:4000]) + "\n_... (output dipotong)_"
 		}
 		result = fmt.Sprintf("```\n%s\n```", result)
 	}

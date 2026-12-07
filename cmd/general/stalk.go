@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
@@ -327,7 +328,7 @@ func handleStalk(ctx *command.Context) error {
 		defer dlCancel()
 		req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, picInfo.URL, nil)
 		if err == nil {
-			httpResp, err := http.DefaultClient.Do(req)
+			httpResp, err := util.SharedHTTPClient(15 * time.Second).Do(req)
 			if err == nil {
 				defer httpResp.Body.Close()
 				if httpResp.StatusCode == http.StatusOK {

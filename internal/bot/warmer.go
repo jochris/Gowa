@@ -2,8 +2,6 @@ package bot
 
 import (
 	"context"
-	"runtime"
-	"runtime/debug"
 	"sync"
 	"time"
 
@@ -12,45 +10,77 @@ import (
 	"go.mau.fi/whatsmeow"
 )
 
-var warmupOnce sync.Once
+type groupWarmer struct {
+	mu    sync.Mutex
+	timer *time.Timer
+	ran   bool
+	tag   string
+}
 
-func PreWarmGroups(client *whatsmeow.Client) {
-	warmupOnce.Do(func() {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
+func newGroupWarmer(tag string) *groupWarmer {
+	if tag == "" {
+		tag = "WARMER"
+	}
+	return &groupWarmer{tag: tag}
+}
 
-			select {
-			case <-time.After(2 * time.Second):
-			case <-ctx.Done():
-				return
-			}
+func (w *groupWarmer) Schedule(client *whatsmeow.Client, delay time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 
-			groups, err := client.GetJoinedGroups(ctx)
-			if err != nil {
-				util.Warn("WARMER", "Gagal mengambil daftar grup: %v", err)
-				return
-			}
+	if w.ran {
+		return
+	}
+	if w.timer != nil {
+		w.timer.Stop()
+	}
 
-			if len(groups) == 0 {
-				util.Info("WARMER", "Bot belum terdaftar di grup manapun.")
-				return
-			}
+	w.timer = time.AfterFunc(delay, func() {
+		w.mu.Lock()
+		if w.ran {
+			w.mu.Unlock()
+			return
+		}
+		w.ran = true
+		w.mu.Unlock()
 
-			totalParticipants := 0
-			totalGroups := len(groups)
-
-			for _, group := range groups {
-				if len(group.Participants) > 0 {
-					totalParticipants += len(group.Participants)
-				} else {
-					totalParticipants += group.ParticipantCount
-				}
-			}
-
-			util.Success("WARMER", "Selesai! %d grup & %d anggota siap di RAM.", totalGroups, totalParticipants)
-			runtime.GC()
-			debug.FreeOSMemory()
-		}()
+		w.run(client)
 	})
+}
+
+func (w *groupWarmer) Cancel() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
+	w.ran = true
+}
+
+func (w *groupWarmer) run(client *whatsmeow.Client) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	groups, err := client.GetJoinedGroups(ctx)
+	if err != nil {
+		util.Warn(w.tag, "Gagal mengambil daftar grup: %v", err)
+		return
+	}
+
+	if len(groups) == 0 {
+		util.Info(w.tag, "Bot belum terdaftar di grup manapun.")
+		return
+	}
+
+	totalParticipants := 0
+	for _, group := range groups {
+		if len(group.Participants) > 0 {
+			totalParticipants += len(group.Participants)
+		} else {
+			totalParticipants += group.ParticipantCount
+		}
+	}
+
+	util.Success(w.tag, "Selesai! %d grup & %d anggota siap di RAM.", len(groups), totalParticipants)
 }

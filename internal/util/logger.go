@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -32,23 +33,29 @@ const (
 
 var (
 	mu           sync.Mutex
-	currentLevel = LevelInfo
+	currentLevel atomic.Int32
 )
 
+func init() {
+	currentLevel.Store(int32(LevelInfo))
+}
+
+func getLogLevel() LogLevel {
+	return LogLevel(currentLevel.Load())
+}
+
 func SetLogLevel(level string) {
-	mu.Lock()
-	defer mu.Unlock()
 	switch strings.ToUpper(strings.TrimSpace(level)) {
 	case "DEBUG":
-		currentLevel = LevelDebug
+		currentLevel.Store(int32(LevelDebug))
 	case "INFO":
-		currentLevel = LevelInfo
+		currentLevel.Store(int32(LevelInfo))
 	case "WARN", "WARNING":
-		currentLevel = LevelWarn
+		currentLevel.Store(int32(LevelWarn))
 	case "ERROR":
-		currentLevel = LevelError
+		currentLevel.Store(int32(LevelError))
 	default:
-		currentLevel = LevelInfo
+		currentLevel.Store(int32(LevelInfo))
 	}
 }
 
@@ -57,52 +64,52 @@ func formatTime() string {
 }
 
 func Debug(tag, format string, args ...any) {
-	mu.Lock()
-	defer mu.Unlock()
-	if currentLevel > LevelDebug {
+	if getLogLevel() > LevelDebug {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
+	mu.Lock()
+	defer mu.Unlock()
 	fmt.Printf("%s[%s]%s %s🔍 [%s]%s %s\n", colorGray, formatTime(), colorReset, colorBlue, tag, colorReset, msg)
 }
 
 func Info(tag, format string, args ...any) {
-	mu.Lock()
-	defer mu.Unlock()
-	if currentLevel > LevelInfo {
+	if getLogLevel() > LevelInfo {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
+	mu.Lock()
+	defer mu.Unlock()
 	fmt.Printf("%s[%s]%s %sℹ️  [%s]%s %s\n", colorGray, formatTime(), colorReset, colorCyan, tag, colorReset, msg)
 }
 
 func Success(tag, format string, args ...any) {
-	mu.Lock()
-	defer mu.Unlock()
-	if currentLevel > LevelInfo {
+	if getLogLevel() > LevelInfo {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
+	mu.Lock()
+	defer mu.Unlock()
 	fmt.Printf("%s[%s]%s %s✅ [%s]%s %s\n", colorGray, formatTime(), colorReset, colorGreen, tag, colorReset, msg)
 }
 
 func Warn(tag, format string, args ...any) {
-	mu.Lock()
-	defer mu.Unlock()
-	if currentLevel > LevelWarn {
+	if getLogLevel() > LevelWarn {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
+	mu.Lock()
+	defer mu.Unlock()
 	fmt.Printf("%s[%s]%s %s⚠️  [%s]%s %s\n", colorGray, formatTime(), colorReset, colorYellow, tag, colorReset, msg)
 }
 
 func Error(tag, format string, args ...any) {
-	mu.Lock()
-	defer mu.Unlock()
-	if currentLevel > LevelError {
+	if getLogLevel() > LevelError {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
+	mu.Lock()
+	defer mu.Unlock()
 	fmt.Printf("%s[%s]%s %s❌ [%s]%s %s\n", colorGray, formatTime(), colorReset, colorRed, tag, colorReset, msg)
 }
 
@@ -137,7 +144,7 @@ func (l *CleanLogger) Sub(module string) waLog.Logger {
 }
 
 func (l *CleanLogger) Debugf(msg string, args ...any) {
-	if currentLevel <= LevelDebug {
+	if getLogLevel() <= LevelDebug {
 		Debug(l.module, msg, args...)
 	}
 }
@@ -150,7 +157,7 @@ func (l *CleanLogger) Infof(msg string, args ...any) {
 		Success("Auth", "Perangkat berhasil ditautkan.")
 	} else if strings.Contains(formatted, "Connected") {
 		Success("Network", "Terhubung ke server WhatsApp WebSocket.")
-	} else if currentLevel <= LevelInfo {
+	} else if getLogLevel() <= LevelInfo {
 		Info(l.module, "%s", formatted)
 	}
 }

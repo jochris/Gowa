@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 
 	waProto "go.mau.fi/whatsmeow/proto/waE2E"
 )
@@ -293,13 +294,17 @@ func buildStickerExif(packName, author string) []byte {
 }
 
 func downloadStickerURL(ctx context.Context, rawURL string) ([]byte, string, bool, error) {
+	if _, err := util.ValidatePublicURL(rawURL); err != nil {
+		return nil, "", false, err
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("URL tidak valid: %w", err)
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Gowa/1.0")
 
-	client := &http.Client{Timeout: 45 * time.Second}
+	client := util.SafeHTTPClient(45 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("gagal menghubungi host URL: %w", err)

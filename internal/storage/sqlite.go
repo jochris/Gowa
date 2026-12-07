@@ -27,13 +27,22 @@ func InitDatabase(ctx context.Context, dbPath string, logLevel string) (*sqlstor
 	dbLog := util.NewLogger("Database")
 
 	dsn := fmt.Sprintf(
-		"file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-4000)&_pragma=mmap_size(0)&_pragma=busy_timeout(5000)",
+		"file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-8000)&_pragma=mmap_size(0)&_pragma=busy_timeout(5000)",
 		dbPath,
 	)
 
-	container, err := sqlstore.New(ctx, "sqlite", dsn, dbLog)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("gagal menginisialisasi sqlstore: %w", err)
+		return nil, fmt.Errorf("gagal membuka database sqlite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(0)
+
+	container := sqlstore.NewWithDB(db, "sqlite", dbLog)
+	if err := container.Upgrade(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("gagal menginisialisasi skema sqlstore: %w", err)
 	}
 
 	return container, nil
@@ -54,11 +63,12 @@ func VacuumDatabase(ctx context.Context, dbPath string) (int64, int64, time.Dura
 	beforeSize := GetDatabaseSize(dbPath)
 	start := time.Now()
 
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(10000)", dbPath)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(20000)", dbPath)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return beforeSize, beforeSize, 0, fmt.Errorf("gagal membuka database: %w", err)
 	}
+	db.SetMaxOpenConns(1)
 	defer db.Close()
 
 	if _, err := db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {

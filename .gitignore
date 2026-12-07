@@ -6,8 +6,13 @@ gowa
 *.so
 *.dylib
 
+# Config lokal (berisi API key & nomor HP)
+config.json
+config.json.tmp
+
 # Database & Sesi WhatsApp
-data/
+/data/
+/jadibot/
 *.db
 *.db-shm
 *.db-wal

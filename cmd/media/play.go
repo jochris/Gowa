@@ -39,7 +39,12 @@ func handlePlay(ctx *command.Context) error {
 		c = context.Background()
 	}
 
-	engine, err := NewYTMusicEngine(30 * time.Second)
+	ytdlAPIKey := ""
+	if ctx.Config != nil {
+		ytdlAPIKey = ctx.Config.GetYTDLAPIKey()
+	}
+
+	engine, err := NewYTMusicEngine(30*time.Second, ytdlAPIKey)
 	if err != nil {
 		return ctx.Reply("❌ Gagal menginisialisasi engine YouTube: " + err.Error())
 	}

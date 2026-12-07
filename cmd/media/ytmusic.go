@@ -3,7 +3,6 @@ package media
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +17,25 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+)
+
+var (
+	reDurationText  = regexp.MustCompile(`^\d+:\d+`)
+	reVideoIDExact  = regexp.MustCompile(`^[a-zA-Z0-9_-]{11}$`)
+	reVideoIDParam  = regexp.MustCompile(`[?&]v=([a-zA-Z0-9_-]{11})`)
+	reVideoIDShort  = regexp.MustCompile(`youtu\.be/([a-zA-Z0-9_-]{11})`)
+	reVideoIDShorts = regexp.MustCompile(`/shorts/([a-zA-Z0-9_-]{11})`)
+
+	ytSharedTransport = &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		DisableCompression:    false,
+		ForceAttemptHTTP2:     true,
+	}
 )
 
 type ThumbnailItem struct {
@@ -57,30 +75,25 @@ type YTMusicEngine struct {
 	fallbackDLDom string
 }
 
-func NewYTMusicEngine(timeout time.Duration) (*YTMusicEngine, error) {
+func NewYTMusicEngine(timeout time.Duration, dlAPIKey string) (*YTMusicEngine, error) {
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		return nil, err
 	}
 
-	transport := &http.Transport{
-		TLSClientConfig:    &tls.Config{InsecureSkipVerify: true},
-		Proxy:              http.ProxyFromEnvironment,
-		MaxIdleConns:       100,
-		IdleConnTimeout:    90 * time.Second,
-		DisableCompression: false,
-		ForceAttemptHTTP2:  true,
+	if strings.TrimSpace(dlAPIKey) == "" {
+		dlAPIKey = strings.TrimSpace(os.Getenv("YTDL_API_KEY"))
 	}
 
 	client := &http.Client{
 		Jar:       jar,
-		Transport: transport,
+		Transport: ytSharedTransport,
 		Timeout:   timeout,
 	}
 
 	return &YTMusicEngine{
 		client:        client,
-		dlAPIKey:      "dfcb6d76f2f6a9894gjkege8a4ab232222",
+		dlAPIKey:      dlAPIKey,
 		primaryDLDom:  "p.savenow.to",
 		fallbackDLDom: "p.lbserver.xyz",
 	}, nil
@@ -242,7 +255,7 @@ func (y *YTMusicEngine) Search(ctx context.Context, query string) (*SearchResult
 			if len(subParts) > 1 {
 				artistName = subParts[1]
 			}
-			if len(subParts) > 2 && regexp.MustCompile(`^\d+:\d+`).MatchString(subParts[len(subParts)-1]) {
+			if len(subParts) > 2 && reDurationText.MatchString(subParts[len(subParts)-1]) {
 				durationStr = subParts[len(subParts)-1]
 			}
 
@@ -309,6 +322,10 @@ func (y *YTMusicEngine) GetTrackInfo(ctx context.Context, videoID string) (*Trac
 }
 
 func (y *YTMusicEngine) resolveDLStream(ctx context.Context, targetURL string, format string) (*AudioStreamItem, error) {
+	if strings.TrimSpace(y.dlAPIKey) == "" {
+		return nil, fmt.Errorf("ytdl_api_key belum diatur di config.json atau variabel lingkungan YTDL_API_KEY")
+	}
+
 	formatQuality := "High Quality Audio"
 	fileType := strings.ToLower(format)
 
@@ -453,19 +470,16 @@ func (y *YTMusicEngine) DownloadAudio(ctx context.Context, videoID string) ([]by
 
 func (y *YTMusicEngine) extractVideoID(raw string) string {
 	clean := strings.TrimSpace(raw)
-	if len(clean) == 11 && regexp.MustCompile(`^[a-zA-Z0-9_-]{11}$`).MatchString(clean) {
+	if len(clean) == 11 && reVideoIDExact.MatchString(clean) {
 		return clean
 	}
-	reV := regexp.MustCompile(`[?&]v=([a-zA-Z0-9_-]{11})`)
-	if m := reV.FindStringSubmatch(clean); len(m) > 1 {
+	if m := reVideoIDParam.FindStringSubmatch(clean); len(m) > 1 {
 		return m[1]
 	}
-	reShort := regexp.MustCompile(`youtu\.be/([a-zA-Z0-9_-]{11})`)
-	if m := reShort.FindStringSubmatch(clean); len(m) > 1 {
+	if m := reVideoIDShort.FindStringSubmatch(clean); len(m) > 1 {
 		return m[1]
 	}
-	reShorts := regexp.MustCompile(`/shorts/([a-zA-Z0-9_-]{11})`)
-	if m := reShorts.FindStringSubmatch(clean); len(m) > 1 {
+	if m := reVideoIDShorts.FindStringSubmatch(clean); len(m) > 1 {
 		return m[1]
 	}
 	return ""

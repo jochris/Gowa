@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -21,37 +22,48 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var (
-	botStartTime     = time.Now()
+type clientState struct {
+	startTime        time.Time
 	isOfflineSyncing atomic.Bool
 	connectionTime   time.Time
 	connectionTimeMu sync.RWMutex
-)
+	warmer           *groupWarmer
+}
 
-func isOfflineEvent(t time.Time, cfg *storage.Config) bool {
-	if !cfg.IgnoreOffline {
+func newClientState(warmerTag string) *clientState {
+	return &clientState{
+		startTime: time.Now(),
+		warmer:    newGroupWarmer(warmerTag),
+	}
+}
+
+func (s *clientState) setConnectedNow() {
+	s.connectionTimeMu.Lock()
+	s.connectionTime = time.Now()
+	s.connectionTimeMu.Unlock()
+}
+
+func (s *clientState) isOfflineEvent(t time.Time, cfg *storage.Config) bool {
+	if cfg == nil || !cfg.IgnoreOffline {
 		return false
 	}
-	connectionTimeMu.RLock()
-	connT := connectionTime
-	connectionTimeMu.RUnlock()
+	s.connectionTimeMu.RLock()
+	connT := s.connectionTime
+	s.connectionTimeMu.RUnlock()
 
 	if connT.IsZero() {
-		connT = botStartTime
+		connT = s.startTime
 	}
 
 	if t.IsZero() {
-		return isOfflineSyncing.Load()
+		return s.isOfflineSyncing.Load()
 	}
 
-	if t.Before(connT.Add(-5 * time.Second)) {
-		return true
-	}
-	return false
+	return t.Before(connT.Add(-5 * time.Second))
 }
 
-func isOfflineNode(node *waBinary.Node, cfg *storage.Config) bool {
-	if !cfg.IgnoreOffline || node == nil {
+func (s *clientState) isOfflineNode(node *waBinary.Node, cfg *storage.Config) bool {
+	if cfg == nil || !cfg.IgnoreOffline || node == nil {
 		return false
 	}
 	if _, hasOffline := node.Attrs["offline"]; hasOffline {
@@ -60,9 +72,9 @@ func isOfflineNode(node *waBinary.Node, cfg *storage.Config) bool {
 	ag := node.AttrGetter()
 	ts := ag.OptionalUnixTime("t")
 	if !ts.IsZero() {
-		return isOfflineEvent(ts, cfg)
+		return s.isOfflineEvent(ts, cfg)
 	}
-	return isOfflineSyncing.Load()
+	return s.isOfflineSyncing.Load()
 }
 
 type ackTask struct {
@@ -71,10 +83,18 @@ type ackTask struct {
 	isMsg bool
 }
 
-func InstallNodeFilter(client *whatsmeow.Client, cfg *storage.Config) {
+func InstallNodeFilter(stopCtx context.Context, client *whatsmeow.Client, cfg *storage.Config, state *clientState) {
+	if stopCtx == nil {
+		stopCtx = context.Background()
+	}
+	if state == nil {
+		state = newClientState("WARMER")
+	}
+
 	val := reflect.ValueOf(client).Elem()
 	field := val.FieldByName("nodeHandlers")
 	if !field.IsValid() || field.Kind() != reflect.Map {
+		util.Warn("NodeFilter", "Field internal nodeHandlers tidak ditemukan; fast node filter dinonaktifkan")
 		return
 	}
 
@@ -83,22 +103,29 @@ func InstallNodeFilter(client *whatsmeow.Client, cfg *storage.Config) {
 	internals := client.DangerousInternals()
 
 	ackCh := make(chan ackTask, 4096)
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 2; i++ {
 		go func() {
-			for task := range ackCh {
-				if task.isMsg {
-					if info, err := internals.ParseMessageInfo(task.node); err == nil && info != nil {
-						internals.SendMessageReceipt(task.ctx, info, task.node)
-						continue
+			for {
+				select {
+				case <-stopCtx.Done():
+					return
+				case task := <-ackCh:
+					if task.isMsg {
+						if info, err := internals.ParseMessageInfo(task.node); err == nil && info != nil {
+							internals.SendMessageReceipt(task.ctx, info, task.node)
+							continue
+						}
 					}
+					internals.SendAck(task.ctx, task.node, 0)
 				}
-				internals.SendAck(task.ctx, task.node, 0)
 			}
 		}()
 	}
 
 	enqueueAck := func(ctx context.Context, node *waBinary.Node, isMsg bool) {
 		select {
+		case <-stopCtx.Done():
+			return
 		case ackCh <- ackTask{ctx: ctx, node: node, isMsg: isMsg}:
 		default:
 			go func() {
@@ -125,7 +152,7 @@ func InstallNodeFilter(client *whatsmeow.Client, cfg *storage.Config) {
 	})
 
 	setHandler("receipt", func(ctx context.Context, node *waBinary.Node) {
-		if isOfflineNode(node, cfg) {
+		if state.isOfflineNode(node, cfg) {
 			enqueueAck(ctx, node, false)
 			return
 		}
@@ -139,24 +166,32 @@ func InstallNodeFilter(client *whatsmeow.Client, cfg *storage.Config) {
 	})
 
 	setHandler("call", func(ctx context.Context, node *waBinary.Node) {
-		if isOfflineNode(node, cfg) {
+		if state.isOfflineNode(node, cfg) {
 			enqueueAck(ctx, node, false)
 			return
 		}
 		internals.HandleCallEvent(ctx, node)
 	})
 
+	setHandler("appdata", func(ctx context.Context, node *waBinary.Node) {
+		if state.isOfflineNode(node, cfg) {
+			enqueueAck(ctx, node, false)
+			return
+		}
+		internals.HandleEncryptedMessage(ctx, node)
+	})
+
 	setHandler("notification", func(ctx context.Context, node *waBinary.Node) {
 		ag := node.AttrGetter()
 		notifType := ag.OptionalString("type")
 		switch notifType {
-		case "newsletter", "status", "picture", "mex":
+		case "newsletter", "status", "picture", "mex", "server_sync", "account_sync":
 			enqueueAck(ctx, node, false)
 			return
 		}
-		if isOfflineNode(node, cfg) {
+		if state.isOfflineNode(node, cfg) {
 			switch notifType {
-			case "encrypt", "server_sync", "account_sync", "link_code_companion_reg", "passkey_prologue_request", "crsc_continuation":
+			case "encrypt", "link_code_companion_reg", "passkey_prologue_request", "crsc_continuation":
 				internals.HandleNotification(ctx, node)
 			default:
 				enqueueAck(ctx, node, false)
@@ -179,7 +214,7 @@ func InstallNodeFilter(client *whatsmeow.Client, cfg *storage.Config) {
 			go internals.HandleEncryptedMessage(ctx, node)
 			return
 		}
-		if isOfflineNode(node, cfg) {
+		if state.isOfflineNode(node, cfg) {
 			enqueueAck(ctx, node, true)
 			return
 		}
@@ -187,46 +222,93 @@ func InstallNodeFilter(client *whatsmeow.Client, cfg *storage.Config) {
 	})
 }
 
-func EventHandler(client *whatsmeow.Client, cfg *storage.Config, pool *WorkerPool, sentCache *command.SentCache) func(any) {
+type EventHandlerOptions struct {
+	Client         *whatsmeow.Client
+	Config         *storage.Config
+	Pool           *WorkerPool
+	SentCache      *command.SentCache
+	State          *clientState
+	SubBots        command.SubBotManager
+	IsSubBot       bool
+	SubBotID       string
+	OnConnected    func()
+	OnDisconnected func()
+	OnPairSuccess  func()
+	OnLoggedOut    func()
+	OnReplaced     func()
+}
+
+func EventHandler(opts EventHandlerOptions) func(any) {
+	if opts.State == nil {
+		opts.State = newClientState("WARMER")
+	}
+
+	logPrefix := ""
+	if opts.IsSubBot && opts.SubBotID != "" {
+		logPrefix = "[SubBot:" + opts.SubBotID + "] "
+	}
+
 	return func(rawEvt any) {
 		switch evt := rawEvt.(type) {
 		case *events.Message:
-			handleIncomingMessage(evt, client, cfg, pool, sentCache)
+			handleIncomingMessage(evt, opts)
 
 		case *events.CallOffer:
-			handleCallOffer(evt, client, cfg)
+			handleCallOffer(evt, opts.Client, opts.Config, opts.State)
 
 		case *events.CallOfferNotice:
-			handleCallOfferNotice(evt, client, cfg)
+			handleCallOfferNotice(evt, opts.Client, opts.Config, opts.State)
 
 		case *events.GroupInfo:
-			handleGroupInfo(evt, cfg)
+			handleGroupInfo(evt, opts.Client, opts.Config, opts.State, opts.SentCache)
 
 		case *events.OfflineSyncPreview:
-			isOfflineSyncing.Store(true)
+			opts.State.isOfflineSyncing.Store(true)
 			if evt.Messages > 0 {
-				util.Info("Sync", "Melewati %d pesan offline/lama dari server WhatsApp...", evt.Messages)
+				util.Info("Sync", "%sMelewati %d pesan offline/lama dari server WhatsApp...", logPrefix, evt.Messages)
 			}
 
 		case *events.OfflineSyncCompleted:
-			isOfflineSyncing.Store(false)
-			util.Success("Sync", "Sinkronisasi offline selesai (%d total event). Bot siap memproses pesan realtime.", evt.Count)
+			opts.State.isOfflineSyncing.Store(false)
+			util.Success("Sync", "%sSinkronisasi offline selesai (%d total event). Bot siap memproses pesan realtime.", logPrefix, evt.Count)
+			opts.State.warmer.Schedule(opts.Client, 3*time.Second)
+
+		case *events.PairSuccess:
+			util.Success("Auth", "%sPerangkat berhasil ditautkan (%s).", logPrefix, evt.ID.User)
+			if opts.OnPairSuccess != nil {
+				opts.OnPairSuccess()
+			}
 
 		case *events.Connected:
-			connectionTimeMu.Lock()
-			connectionTime = time.Now()
-			connectionTimeMu.Unlock()
-			util.Success("Network", "WhatsApp Web WebSocket berhasil terhubung!")
-			PreWarmGroups(client)
+			opts.State.setConnectedNow()
+			util.Success("Network", "%sWhatsApp Web WebSocket berhasil terhubung!", logPrefix)
+			opts.State.warmer.Schedule(opts.Client, 12*time.Second)
+			if opts.OnConnected != nil {
+				opts.OnConnected()
+			}
+
+		case *events.Disconnected:
+			if opts.OnDisconnected != nil {
+				opts.OnDisconnected()
+			}
 
 		case *events.LoggedOut:
-			util.Warn("Session", "Sesi WhatsApp bot telah di-logout.")
+			util.Warn("Session", "%sSesi WhatsApp bot telah di-logout.", logPrefix)
+			if opts.OnLoggedOut != nil {
+				opts.OnLoggedOut()
+			}
+
+		case *events.StreamReplaced:
+			util.Warn("Session", "%sSesi WhatsApp digantikan oleh koneksi lain.", logPrefix)
+			if opts.OnReplaced != nil {
+				opts.OnReplaced()
+			}
 		}
 	}
 }
 
-func handleCallOffer(evt *events.CallOffer, client *whatsmeow.Client, cfg *storage.Config) {
-	if isOfflineEvent(evt.Timestamp, cfg) {
+func handleCallOffer(evt *events.CallOffer, client *whatsmeow.Client, cfg *storage.Config, state *clientState) {
+	if state.isOfflineEvent(evt.Timestamp, cfg) {
 		return
 	}
 
@@ -244,14 +326,14 @@ func handleCallOffer(evt *events.CallOffer, client *whatsmeow.Client, cfg *stora
 	}()
 }
 
-func handleCallOfferNotice(evt *events.CallOfferNotice, client *whatsmeow.Client, cfg *storage.Config) {
-	if isOfflineEvent(evt.Timestamp, cfg) {
+func handleCallOfferNotice(evt *events.CallOfferNotice, client *whatsmeow.Client, cfg *storage.Config, state *clientState) {
+	if state.isOfflineEvent(evt.Timestamp, cfg) {
 		return
 	}
 }
 
-func handleGroupInfo(evt *events.GroupInfo, cfg *storage.Config) {
-	if isOfflineEvent(evt.Timestamp, cfg) {
+func handleGroupInfo(evt *events.GroupInfo, client *whatsmeow.Client, cfg *storage.Config, state *clientState, sentCache *command.SentCache) {
+	if state.isOfflineEvent(evt.Timestamp, cfg) {
 		return
 	}
 
@@ -267,25 +349,92 @@ func handleGroupInfo(evt *events.GroupInfo, cfg *storage.Config) {
 	if len(evt.Demote) > 0 {
 		util.Info("Group", "%d admin diturunkan jadi anggota di grup %s", len(evt.Demote), evt.JID.User)
 	}
+
+	if client == nil || cfg == nil || (len(evt.Join) == 0 && len(evt.Leave) == 0) {
+		return
+	}
+
+	settings := storage.GetGroupStore(cfg.DBPath).Get(evt.JID.ToNonAD().String())
+	if !settings.Welcome {
+		return
+	}
+
+	go sendGroupWelcomeOrLeave(evt, client, settings, sentCache)
 }
 
-func handleIncomingMessage(
-	evt *events.Message,
-	client *whatsmeow.Client,
-	cfg *storage.Config,
-	pool *WorkerPool,
-	sentCache *command.SentCache,
-) {
+func sendGroupWelcomeOrLeave(evt *events.GroupInfo, client *whatsmeow.Client, settings storage.GroupSettings, sentCache *command.SentCache) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	groupName := evt.JID.User
+	memberCount := 0
+	if info, err := client.GetGroupInfo(ctx, evt.JID); err == nil && info != nil {
+		if info.GroupName.Name != "" {
+			groupName = info.GroupName.Name
+		}
+		memberCount = len(info.Participants)
+	}
+
+	formatAndSend := func(jids []types.JID, customTpl, defaultTpl string) {
+		if len(jids) == 0 {
+			return
+		}
+		var mentions []string
+		var tags []string
+		for _, j := range jids {
+			nonAD := j.ToNonAD()
+			mentions = append(mentions, nonAD.String())
+			tags = append(tags, "@"+nonAD.User)
+		}
+
+		tpl := strings.TrimSpace(customTpl)
+		if tpl == "" {
+			tpl = defaultTpl
+		}
+
+		text := strings.ReplaceAll(tpl, "{user}", strings.Join(tags, ", "))
+		text = strings.ReplaceAll(text, "{group}", groupName)
+		text = strings.ReplaceAll(text, "{count}", fmt.Sprintf("%d", memberCount))
+
+		msg := &waProto.Message{
+			ExtendedTextMessage: &waProto.ExtendedTextMessage{
+				Text: proto.String(text),
+				ContextInfo: &waProto.ContextInfo{
+					MentionedJID: mentions,
+				},
+			},
+		}
+
+		resp, err := client.SendMessage(ctx, evt.JID.ToNonAD(), msg)
+		if err == nil && sentCache != nil && resp.ID != "" {
+			sentCache.Add(string(resp.ID))
+		}
+	}
+
+	if len(evt.Join) > 0 {
+		formatAndSend(evt.Join, settings.WelcomeText, "👋 Selamat datang {user} di *{group}*!\nTotal anggota sekarang: {count}")
+	}
+	if len(evt.Leave) > 0 {
+		formatAndSend(evt.Leave, settings.GoodbyeText, "👋 Sampai jumpa {user}, terima kasih sudah bergabung di *{group}*.")
+	}
+}
+
+func handleIncomingMessage(evt *events.Message, opts EventHandlerOptions) {
+	client := opts.Client
+	cfg := opts.Config
+	pool := opts.Pool
+	sentCache := opts.SentCache
+
 	if evt.Message == nil || sentCache.Has(evt.Info.ID) {
 		return
 	}
 
-	if isOfflineEvent(evt.Info.Timestamp, cfg) {
+	if opts.State.isOfflineEvent(evt.Info.Timestamp, cfg) {
 		return
 	}
 
 	if rx := extractReactionMessage(evt.Message); rx != nil {
-		handleReactionDelete(evt, rx, client, cfg, sentCache)
+		go handleReactionDelete(evt, rx, client, cfg, sentCache)
 		return
 	}
 
@@ -297,12 +446,12 @@ func handleIncomingMessage(
 	ctx := context.Background()
 	senderPN, senderNumber, isOwner := resolveSenderInfo(ctx, evt, client, cfg)
 
-	trigger, args, rawArgs, isShortcut, ok := parseCommandInput(rawText, cfg.Prefix, isOwner)
+	trigger, args, rawArgs, isShortcut, ok := parseCommandInputWithOptions(rawText, cfg.Prefix, isOwner, opts.IsSubBot)
 	if !ok {
 		return
 	}
 
-	if !cfg.IsPublic && !isOwner {
+	if !cfg.GetIsPublic() && !isOwner {
 		util.Warn("Mode", "Perintah .%s dari %s diabaikan (Mode bot saat ini: Self)", trigger, senderNumber)
 		return
 	}
@@ -321,7 +470,11 @@ func handleIncomingMessage(
 	if isShortcut {
 		logPrefix = ""
 	}
-	util.Command(logPrefix+trigger, senderNumber, chatIdentifier, evt.Info.IsGroup)
+	cmdLogName := logPrefix + trigger
+	if opts.IsSubBot && opts.SubBotID != "" {
+		cmdLogName = "[Sub:" + opts.SubBotID + "] " + cmdLogName
+	}
+	util.Command(cmdLogName, senderNumber, chatIdentifier, evt.Info.IsGroup)
 
 	cmdCtx := &command.Context{
 		Ctx:       ctx,
@@ -333,12 +486,15 @@ func handleIncomingMessage(
 		IsGroup:   evt.Info.IsGroup,
 		IsFromMe:  evt.Info.IsFromMe,
 		IsOwner:   isOwner,
+		IsSubBot:  opts.IsSubBot,
+		SubBotID:  opts.SubBotID,
 		Command:   trigger,
 		Args:      args,
 		RawArgs:   rawArgs,
 		BotPrefix: cfg.Prefix,
 		Config:    cfg,
 		SentCache: sentCache,
+		SubBots:   opts.SubBots,
 	}
 
 	go func() {
@@ -375,14 +531,6 @@ func extractMessageText(msg *waProto.Message) string {
 func resolveSenderInfo(ctx context.Context, evt *events.Message, client *whatsmeow.Client, cfg *storage.Config) (types.JID, string, bool) {
 	senderJID := evt.Info.Sender
 	senderAlt := evt.Info.SenderAlt
-
-	if !senderAlt.IsEmpty() {
-		if senderJID.Server == types.HiddenUserServer && senderAlt.Server == types.DefaultUserServer {
-			go client.StoreLIDPNMapping(context.Background(), senderJID, senderAlt)
-		} else if senderJID.Server == types.DefaultUserServer && senderAlt.Server == types.HiddenUserServer {
-			go client.StoreLIDPNMapping(context.Background(), senderAlt, senderJID)
-		}
-	}
 
 	pnJID := senderJID
 	if senderJID.Server == types.HiddenUserServer {
@@ -428,12 +576,16 @@ func resolveSenderInfo(ctx context.Context, evt *events.Message, client *whatsme
 }
 
 func parseCommandInput(rawText, prefix string, isOwner bool) (trigger string, args []string, rawArgs string, isShortcut bool, ok bool) {
+	return parseCommandInputWithOptions(rawText, prefix, isOwner, false)
+}
+
+func parseCommandInputWithOptions(rawText, prefix string, isOwner, isSubBot bool) (trigger string, args []string, rawArgs string, isShortcut bool, ok bool) {
 	trimmed := strings.TrimSpace(rawText)
 	if trimmed == "" {
 		return "", nil, "", false, false
 	}
 
-	if isOwner && strings.HasPrefix(trimmed, "$") {
+	if isOwner && !isSubBot && strings.HasPrefix(trimmed, "$") {
 		cleanText := strings.TrimSpace(trimmed[1:])
 		fields := strings.Fields(cleanText)
 		return "$", fields, cleanText, true, true
@@ -513,6 +665,44 @@ func isDeleteReaction(reaction, configured string) bool {
 	return false
 }
 
+func resolveReactionTarget(
+	isGroup, eventFromMe, keyFromMe bool,
+	keyParticipant string,
+	senderJID, chatJID, ownID, ownLID types.JID,
+) (isBotMessage bool, targetSender types.JID) {
+	if !isGroup {
+		if eventFromMe {
+			isBotMessage = keyFromMe
+		} else {
+			isBotMessage = !keyFromMe
+		}
+		if isBotMessage {
+			return true, types.EmptyJID
+		}
+		return false, chatJID.ToNonAD()
+	}
+
+	if eventFromMe && keyFromMe {
+		return true, types.EmptyJID
+	}
+
+	if keyParticipant != "" {
+		if parsed, err := types.ParseJID(keyParticipant); err == nil && !parsed.IsEmpty() {
+			u := parsed.User
+			if (ownID.User != "" && u == ownID.User) || (ownLID.User != "" && u == ownLID.User) {
+				return true, types.EmptyJID
+			}
+			return false, parsed.ToNonAD()
+		}
+	}
+
+	if !eventFromMe && keyFromMe {
+		return false, senderJID.ToNonAD()
+	}
+
+	return false, types.EmptyJID
+}
+
 func handleReactionDelete(
 	evt *events.Message,
 	rx *waProto.ReactionMessage,
@@ -531,65 +721,65 @@ func handleReactionDelete(
 	}
 
 	ctx := context.Background()
-	_, senderNumber, isOwner := resolveSenderInfo(ctx, evt, client, cfg)
+	senderPN, senderNumber, isOwner := resolveSenderInfo(ctx, evt, client, cfg)
 
-	if !cfg.IsPublic && !isOwner {
+	if !cfg.GetIsPublic() && !isOwner {
 		util.Warn("Mode", "Reaksi delete dari %s diabaikan (Mode bot: Self)", senderNumber)
 		return
 	}
 
 	targetID := types.MessageID(key.GetID())
-	isBotMessage := key.GetFromMe()
 
-	if !isBotMessage && client.Store != nil && client.Store.ID != nil {
-		ownID := client.Store.ID.ToNonAD()
-		var ownLID types.JID
+	var ownID, ownLID types.JID
+	if client.Store != nil {
+		if client.Store.ID != nil {
+			ownID = client.Store.ID.ToNonAD()
+		}
 		if !client.Store.LID.IsEmpty() {
 			ownLID = client.Store.LID.ToNonAD()
 		}
-
-		if p := key.GetParticipant(); p != "" {
-			if parsed, err := types.ParseJID(p); err == nil {
-				u := parsed.User
-				if u == ownID.User || (ownLID.User != "" && u == ownLID.User) {
-					isBotMessage = true
-				}
-			}
-		} else if !evt.Info.IsGroup {
-			isBotMessage = true
-		}
 	}
 
-	var targetSender types.JID
-	if isBotMessage {
-		targetSender = types.EmptyJID
-	} else {
-		if !isOwner {
-			isAdmin := false
-			if evt.Info.IsGroup {
-				gCtx, gCancel := context.WithTimeout(ctx, 10*time.Second)
-				defer gCancel()
-				if groupInfo, err := client.GetGroupInfo(gCtx, evt.Info.Chat); err == nil {
-					for _, p := range groupInfo.Participants {
-						if (p.JID.User == evt.Info.Sender.User || (p.LID.User != "" && p.LID.User == evt.Info.Sender.User)) && (p.IsAdmin || p.IsSuperAdmin) {
+	isBotMessage, targetSender := resolveReactionTarget(
+		evt.Info.IsGroup,
+		evt.Info.IsFromMe,
+		key.GetFromMe(),
+		key.GetParticipant(),
+		evt.Info.Sender,
+		evt.Info.Chat,
+		ownID,
+		ownLID,
+	)
+
+	if !isBotMessage && !isOwner {
+		isAdmin := false
+		if evt.Info.IsGroup {
+			gCtx, gCancel := context.WithTimeout(ctx, 10*time.Second)
+			defer gCancel()
+			if groupInfo, err := client.GetGroupInfo(gCtx, evt.Info.Chat); err == nil {
+				senderUsers := []string{evt.Info.Sender.User}
+				if !senderPN.IsEmpty() && senderPN.User != evt.Info.Sender.User {
+					senderUsers = append(senderUsers, senderPN.User)
+				}
+				for _, p := range groupInfo.Participants {
+					if !p.IsAdmin && !p.IsSuperAdmin {
+						continue
+					}
+					for _, u := range senderUsers {
+						if u != "" && (p.JID.User == u || (p.LID.User != "" && p.LID.User == u) || (p.PhoneNumber.User != "" && p.PhoneNumber.User == u)) {
 							isAdmin = true
 							break
 						}
 					}
+					if isAdmin {
+						break
+					}
 				}
 			}
-			if !isAdmin {
-				util.Warn("Delete", "Pengguna %s bukan admin/owner, tidak diizinkan menghapus pesan orang lain", senderNumber)
-				return
-			}
 		}
-
-		if p := key.GetParticipant(); p != "" {
-			if parsed, err := types.ParseJID(p); err == nil {
-				targetSender = parsed.ToNonAD()
-			}
-		} else if !evt.Info.IsGroup {
-			targetSender = evt.Info.Chat.ToNonAD()
+		if !isAdmin {
+			util.Warn("Delete", "Pengguna %s bukan admin/owner, tidak diizinkan menghapus pesan orang lain", senderNumber)
+			return
 		}
 	}
 

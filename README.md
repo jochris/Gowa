@@ -4,7 +4,7 @@
 
 Modular and high-performance WhatsApp bot written in Go.
 
-[![Go Version](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
+[![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 [![Library](https://img.shields.io/badge/Library-whatsmeow-25D366?style=flat-square&logo=whatsapp&logoColor=white)](https://github.com/tulir/whatsmeow)
 [![Database](https://img.shields.io/badge/Database-SQLite%20(Pure%20Go)-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://modernc.org/sqlite)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-555555?style=flat-square&logo=linux&logoColor=white)](https://golang.org)
@@ -55,17 +55,20 @@ Respon perintah menggunakan format teks minimalis tanpa dekorasi berlebihan, mem
 ```text
 .
 ├── cmd/                          # Modul perintah aplikasi
-│   ├── general/                  # Perintah umum (getpp, menu, ping)
+│   ├── general/                  # Perintah umum (get, getpp, ip, menu, ping, stalk, tourl)
+│   ├── group/                    # Perintah manajemen grup (hidetag, tagall, kick, add, promote, demote, group, linkgc, infogc, welcome)
+│   ├── jadibot/                  # Perintah sub-bot multi-sesi (jadibot, stopjadibot, listjadibot)
 │   ├── media/                    # Perintah pengolahan media (play, sticker, wm, toimg/tovid)
-│   ├── owner/                    # Perintah khusus owner (exec, mode)
+│   ├── owner/                    # Perintah khusus owner (exec, mode, vacuum)
 │   ├── system/                   # Perintah diagnosa sistem (os, rss)
-│   └── loader.go                 # Loader registrasi paket perintah
+│   ├── loader.go                 # Loader registrasi paket perintah
+│   └── version.go                # Definisi versi aplikasi
 ├── internal/                     # Komponen internal bot
 │   ├── bot/                      # Engine bot, event handler, dan worker pool
 │   ├── command/                  # Struct context, cache, dan command registry
 │   ├── storage/                  # Konfigurasi JSON dan database SQLite
-│   └── util/                     # Logger dan diagnostik sistem
-├── config.json                   # Berkas konfigurasi utama
+│   └── util/                     # Logger, HTTP anti-SSRF, dan diagnostik sistem
+├── config.example.json           # Template konfigurasi utama
 ├── go.mod                        # Definisi modul Go
 ├── go.sum                        # Checksum dependensi
 └── main.go                       # Entry point aplikasi
@@ -81,14 +84,28 @@ Respon perintah menggunakan format teks minimalis tanpa dekorasi berlebihan, mem
 | **Media** | `.sticker` | `.s`, `.stiker` | Publik | Mengubah foto, video singkat, GIF, atau stiker menjadi stiker WhatsApp |
 | **Media** | `.wm` | `.take` | Publik | Mengubah watermark / metadata (pack & author) stiker WhatsApp |
 | **Media** | `.toimg/tovid` | `.toimg`, `.tovid`, `.tovideo`, `.toimage` | Publik | Mengubah stiker statis menjadi gambar atau stiker animasi menjadi video |
+| **Media** | `.sw` | `.upsw`, `.story`, `.status` | Owner / Sub-Bot Owner | Upload Status WhatsApp HD (anti-burik) via foto, video, dokumen foto/video, audio, atau teks |
 | **General** | `.tourl` | `.upload`, `.up`, `.tolunee` | Publik | Upload media WhatsApp atau URL file langsung ke direct.lunee.lol |
 | **General** | `.stalk` | `.infor`, `.whois`, `.profile` | Publik | Stalk profil WhatsApp lengkap (Info, LID, Bio, Devices, Bisnis) via reply, tag, atau nomor |
 | **General** | `.get` | `.fetch` | Publik | HTTP downloader & media converter via URL langsung atau reply |
-| **General** | `.ip` | `.geoip`, `.intel` | Publik | IP & domain threat intelligence dan geolocation via IP atau reply |
+| **General** | `.ip` | `.geoip`, `.whoisip` | Publik | Pelacakan informasi lokasi, ISP, dan tipe jaringan IP/domain via argumen atau reply |
 | **General** | `.getpp` | `.pp`, `.avatar` | Publik | Mengambil foto profil WhatsApp via reply, tag, nomor, atau profil sendiri |
 | **General** | `.menu` | `.help` | Publik | Menampilkan daftar seluruh perintah yang tersedia |
 | **General** | `.ping` | `.p` | Publik | Menampilkan latensi dan durasi aktif bot |
 | **General** | Reaksi `❌` | `delete_reaction` | Publik / Admin | Menghapus pesan bot atau pesan grup (admin/owner) via reaksi emoji |
+| **Group** | `.hidetag` | `.ht`, `.h` | Admin / Owner | Mention seluruh anggota grup secara tersembunyi |
+| **Group** | `.tagall` | `.everyone`, `.all` | Admin / Owner | Mention seluruh anggota grup dengan daftar bernomor |
+| **Group** | `.kick` | `.remove` | Admin / Owner | Mengeluarkan anggota dari grup via reply, tag, atau nomor |
+| **Group** | `.add` | - | Admin / Owner | Menambahkan anggota ke grup via nomor HP |
+| **Group** | `.promote` | `.jadiadmin` | Admin / Owner | Menaikkan anggota menjadi admin grup |
+| **Group** | `.demote` | `.unadmin` | Admin / Owner | Menurunkan admin menjadi anggota biasa |
+| **Group** | `.group` | `.gc`, `.grup` | Admin / Owner | Atur grup: `open`, `close`, `lock`, `unlock`, `name`, `desc`, `pp` |
+| **Group** | `.linkgc` | `.linkgrup`, `.invite`, `.revoke` | Admin / Owner | Ambil atau reset link undangan grup |
+| **Group** | `.infogc` | `.groupinfo`, `.gcinfo` | Publik | Menampilkan informasi lengkap grup saat ini |
+| **Group** | `.welcome` | `.setwelcome`, `.goodbye` | Admin / Owner | Aktifkan/atur pesan sambutan anggota masuk & keluar grup |
+| **JadiBot** | `.jadibot` | `.serbot`, `.pairbot` | Publik / Owner | Membuat sub-bot baru via kode pairing 8-digit dengan semua perintah bot |
+| **JadiBot** | `.stopjadibot` | `.stopbot`, `.delbot` | Pemilik Sub-Bot / Owner | Menghentikan sub-bot aktif dan menghapus file sesinya |
+| **JadiBot** | `.listjadibot` | `.listbot`, `.subbots` | Publik | Menampilkan daftar seluruh sub-bot yang sedang aktif beserta statusnya |
 | **System** | `.os` | `.infoserver`, `.server` | Publik | Menampilkan spesifikasi hardware, OS, CPU load, dan uptime |
 | **System** | `.rss` | `.ram`, `.mem` | Publik | Menampilkan alokasi memori runtime Go dan RSS proses |
 | **Owner** | `.vacuum` | `.clean` | Owner | Optimalisasi database SQLite (WAL checkpoint) dan pembebasan RAM OS |
@@ -101,9 +118,10 @@ Respon perintah menggunakan format teks minimalis tanpa dekorasi berlebihan, mem
 
 ### Prasyarat
 
-- Go versi 1.21 atau yang lebih baru.
+- Go versi 1.27 atau yang lebih baru (sesuai `go.mod`).
 - Sistem operasi Linux, macOS, atau Windows.
 - Akses terminal atau shell.
+- `ffmpeg`, `ffprobe`, dan `webpmux` (wajib untuk perintah kategori `media`: `.play`, `.sticker`, `.wm`, `.toimg`/`.tovid`).
 
 ### 1. Kloning Repositori
 
@@ -147,7 +165,7 @@ nohup ./gowa > gowa.log 2>&1 &
 
 ## Konfigurasi
 
-Aplikasi membaca konfigurasi dari berkas `config.json`. Jika berkas belum tersedia, konfigurasi default akan dibuat secara otomatis saat pertama kali dijalankan.
+Aplikasi membaca konfigurasi dari berkas `config.json` (berkas ini diabaikan oleh Git untuk menjaga kerahasiaan API key dan nomor telepon). Anda dapat menyalin `config.example.json` menjadi `config.json`, atau membiarkan aplikasi membuat berkas default secara otomatis saat pertama kali dijalankan.
 
 Contoh `config.json`:
 
@@ -161,7 +179,11 @@ Contoh `config.json`:
   "is_public": true,
   "owner_numbers": [
     "6281234567890"
-  ]
+  ],
+  "ignore_offline": true,
+  "delete_reaction": "❌",
+  "lunee_api_key": "",
+  "ytdl_api_key": ""
 }
 ```
 
@@ -176,6 +198,11 @@ Contoh `config.json`:
 | `log_level` | String | `"INFO"` | Tingkat logging terminal (`DEBUG`, `INFO`, `WARN`, `ERROR`) |
 | `is_public` | Boolean | `true` | `true` untuk merespon semua user, `false` untuk mode owner-only |
 | `owner_numbers` | Array | `[]` | Daftar nomor telepon yang memiliki hak akses perintah owner |
+| `ignore_offline` | Boolean | `true` | Abaikan pesan/event lama saat sinkronisasi offline |
+| `delete_reaction` | String | `"❌"` | Emoji reaksi untuk memicu penghapusan pesan |
+| `lunee_api_key` | String | `""` | API key untuk `.tourl` (juga dapat diisi via env `LUNEE_API_KEY`) |
+| `ytdl_api_key` | String | `""` | API key downloader untuk `.play` (juga dapat diisi via env `YTDL_API_KEY`) |
+| `max_subbots` | Integer | `10` | Batas maksimum sub-bot (`jadibot`) yang dapat aktif bersamaan |
 
 ---
 

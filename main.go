@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"strings"
 
+	"gowa/cmd"
 	"gowa/internal/bot"
 	"gowa/internal/command"
 	"gowa/internal/storage"
 	"gowa/internal/util"
-
-	_ "gowa/cmd"
 )
 
 func main() {
@@ -34,7 +33,7 @@ func main() {
 
 	fmt.Println()
 	fmt.Println("  \033[1;36m╭──────────────────────────────────────────────╮\033[0m")
-	fmt.Printf("  \033[1;36m│\033[0m   🤖 \033[1;32m%s\033[0m - \033[90mWhatsApp High Performance Bot\033[0m     \033[1;36m│\033[0m\n", cfg.BotName)
+	fmt.Printf("  \033[1;36m│\033[0m   🤖 \033[1;32m%s v%s\033[0m - \033[90mWhatsApp High Performance Bot\033[0m  \033[1;36m│\033[0m\n", cfg.BotName, cmd.Version)
 	fmt.Println("  \033[1;36m├──────────────────────────────────────────────┤\033[0m")
 	fmt.Printf("  \033[1;36m│\033[0m  • Prefix   : \033[1;33m%-32s\033[0m \033[1;36m│\033[0m\n", cfg.Prefix)
 	fmt.Printf("  \033[1;36m│\033[0m  • Kategori : \033[35m%-32s\033[0m \033[1;36m│\033[0m\n", strings.Join(command.GetCategories(), ", "))

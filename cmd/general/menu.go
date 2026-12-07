@@ -29,7 +29,10 @@ func handleMenu(ctx *command.Context) error {
 	sb.WriteString(fmt.Sprintf("*%s - Command List*\n\n", botTitle))
 
 	for i, cat := range categories {
-		catTitle := strings.ToUpper(cat[:1]) + strings.ToLower(cat[1:])
+		catTitle := cat
+		if runes := []rune(cat); len(runes) > 0 {
+			catTitle = strings.ToUpper(string(runes[:1])) + strings.ToLower(string(runes[1:]))
+		}
 		sb.WriteString(fmt.Sprintf("*%s*\n", catTitle))
 		cmds := command.GetByCategory(cat)
 		for _, cmd := range cmds {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
@@ -144,7 +145,7 @@ func handleGetPP(ctx *command.Context) error {
 		return ctx.Reply("❌ Gagal menyiapkan unduhan foto profil.")
 	}
 
-	httpResp, err := http.DefaultClient.Do(req)
+	httpResp, err := util.SharedHTTPClient(30 * time.Second).Do(req)
 	if err != nil {
 		return ctx.Reply("❌ Gagal mengunduh gambar foto profil.")
 	}

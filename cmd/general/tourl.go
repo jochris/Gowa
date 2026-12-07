@@ -15,14 +15,14 @@ import (
 	"time"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 
 	waProto "go.mau.fi/whatsmeow/proto/waE2E"
 )
 
 const (
-	defaultLuneeAPIKey = "lune_live_303497fe31f347d77cd35e043952ef3d118dd933ecbe6628"
-	luneeUploadURL     = "https://direct.lunee.lol/api/upload"
-	maxUploadSize      = 50 * 1024 * 1024
+	luneeUploadURL = "https://direct.lunee.lol/api/upload"
+	maxUploadSize  = 50 * 1024 * 1024
 )
 
 type LuneeUploadResponse struct {
@@ -113,16 +113,19 @@ func handleToURL(ctx *command.Context) error {
 	}
 
 	if int64(len(fileData)) > maxUploadSize {
-		return ctx.Reply(fmt.Sprintf("❌ Ukuran file (%s) melebihi batas maksimum 50 MB.", formatBytes(int64(len(fileData)))))
+		return ctx.Reply(fmt.Sprintf("❌ Ukuran file (%s) melebihi batas maksimum 50 MB.", util.FormatBytes(int64(len(fileData)))))
 	}
 
 	if mimeType == "" || mimeType == "application/octet-stream" {
 		mimeType = http.DetectContentType(fileData)
 	}
 
-	apiKey := defaultLuneeAPIKey
-	if ctx.Config != nil && ctx.Config.LuneeAPIKey != "" {
-		apiKey = ctx.Config.LuneeAPIKey
+	apiKey := ""
+	if ctx.Config != nil {
+		apiKey = ctx.Config.GetLuneeAPIKey()
+	}
+	if apiKey == "" {
+		return ctx.Reply("❌ `lunee_api_key` belum diatur pada `config.json` atau variabel lingkungan `LUNEE_API_KEY`.")
 	}
 
 	upCtx, upCancel := context.WithTimeout(c, 90*time.Second)
@@ -202,13 +205,17 @@ func detectMediaInfo(msg *waProto.Message) (fileName, mimeType string) {
 }
 
 func downloadWebURL(ctx context.Context, rawURL string) ([]byte, string, string, error) {
+	if _, err := util.ValidatePublicURL(rawURL); err != nil {
+		return nil, "", "", err
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("URL tidak valid: %w", err)
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Gowa/1.0")
 
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := util.SafeHTTPClient(60 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("gagal menghubungi host URL: %w", err)
@@ -290,7 +297,7 @@ func uploadToLunee(ctx context.Context, fileData []byte, fileName, apiKey string
 		req.Header.Set("X-API-Key", apiKey)
 	}
 
-	client := &http.Client{Timeout: 90 * time.Second}
+	client := util.SharedHTTPClient(90 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("gagal upload ke server: %w", err)
@@ -361,17 +368,4 @@ func extensionFromMime(mt string) string {
 		}
 		return ""
 	}
-}
-
-func formatBytes(b int64) string {
-	const unit = 1024
-	if b < unit {
-		return fmt.Sprintf("%d B", b)
-	}
-	div, exp := int64(unit), 0
-	for n := b / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.2f %cB", float64(b)/float64(div), "KMGTPE"[exp])
 }

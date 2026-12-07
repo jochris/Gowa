@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 )
 
 var (
@@ -56,6 +57,10 @@ func handleGet(ctx *command.Context) error {
 		))
 	}
 
+	if _, err := util.ValidatePublicURL(targetURL); err != nil {
+		return ctx.Reply("❌ URL ditolak: " + err.Error())
+	}
+
 	reqCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
@@ -67,9 +72,7 @@ func handleGet(ctx *command.Context) error {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", "*/*")
 
-	client := &http.Client{
-		Timeout: 90 * time.Second,
-	}
+	client := util.SafeHTTPClient(90 * time.Second)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -94,7 +97,7 @@ func handleGet(ctx *command.Context) error {
 	}
 
 	fileName := resolveFileName(targetURL, resp.Header.Get("Content-Disposition"), mediaType)
-	fileSizeFormatted := formatByteSize(int64(len(bodyBytes)))
+	fileSizeFormatted := util.FormatBytes(int64(len(bodyBytes)))
 
 	if isTextContent(mediaType, bodyBytes) {
 		formattedText := string(bodyBytes)
@@ -244,26 +247,6 @@ func extractTargetURL(ctx *command.Context) string {
 		}
 	}
 
-	ci := ctx.GetContextInfo()
-	if ci != nil && ci.GetQuotedMessage() != nil {
-		rawQuoted := command.UnwrapMessage(ci.GetQuotedMessage())
-		if rawQuoted != nil {
-			if ext := rawQuoted.GetExtendedTextMessage(); ext != nil {
-				if u := findURLInText(ext.GetText()); u != "" {
-					return u
-				}
-				if u := findURLInText(ext.GetMatchedText()); u != "" {
-					return u
-				}
-			}
-			if conv := rawQuoted.GetConversation(); conv != "" {
-				if u := findURLInText(conv); u != "" {
-					return u
-				}
-			}
-		}
-	}
-
 	return ""
 }
 
@@ -322,17 +305,4 @@ func isTextContent(mediaType string, body []byte) bool {
 	}
 
 	return false
-}
-
-func formatByteSize(bytes int64) string {
-	const unit = 1024
-	if bytes < unit {
-		return fmt.Sprintf("%d B", bytes)
-	}
-	div, exp := int64(unit), 0
-	for n := bytes / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.2f %cB", float64(bytes)/float64(div), "KMGTPE"[exp])
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
-	"sync/atomic"
 
 	"gowa/internal/command"
 	"gowa/internal/util"
@@ -20,11 +19,16 @@ type WorkerPool struct {
 	jobs     chan *commandJob
 	wg       sync.WaitGroup
 	workers  int
-	isStop   atomic.Bool
+	submitMu sync.RWMutex
+	stopped  bool
 	stopOnce sync.Once
 }
 
 func NewWorkerPool(queueSize int) *WorkerPool {
+	if queueSize <= 0 {
+		queueSize = 1
+	}
+
 	workers := runtime.NumCPU()
 	if workers < 4 {
 		workers = 4
@@ -48,7 +52,10 @@ func NewWorkerPool(queueSize int) *WorkerPool {
 }
 
 func (p *WorkerPool) Submit(cmd *command.Command, ctx *command.Context, trigger string) bool {
-	if p.isStop.Load() {
+	p.submitMu.RLock()
+	defer p.submitMu.RUnlock()
+
+	if p.stopped {
 		return false
 	}
 
@@ -56,8 +63,7 @@ func (p *WorkerPool) Submit(cmd *command.Command, ctx *command.Context, trigger 
 	case p.jobs <- &commandJob{cmd: cmd, ctx: ctx, trigger: trigger}:
 		return true
 	default:
-		go p.executeJob(&commandJob{cmd: cmd, ctx: ctx, trigger: trigger})
-		return true
+		return false
 	}
 }
 
@@ -73,20 +79,27 @@ func (p *WorkerPool) executeJob(job *commandJob) {
 	defer func() {
 		if r := recover(); r != nil {
 			util.Error("PANIC", "Error fatal mengeksekusi %s: %v", job.cmd.Name, r)
-			_ = job.ctx.Reply(fmt.Sprintf("*Error:* Terjadi kesalahan internal saat memproses `%s%s`.", job.ctx.BotPrefix, job.trigger))
+			if job.ctx != nil {
+				_ = job.ctx.Reply(fmt.Sprintf("*Error:* Terjadi kesalahan internal saat memproses `%s%s`.", job.ctx.BotPrefix, job.trigger))
+			}
 		}
 	}()
 
 	if err := job.cmd.Execute(job.ctx); err != nil {
 		util.Warn("CMD", "Eksekusi %s error: %v", job.cmd.Name, err)
-		_ = job.ctx.Reply(fmt.Sprintf("*Gagal:* %v", err))
+		if job.ctx != nil {
+			_ = job.ctx.Reply(fmt.Sprintf("*Gagal:* %v", err))
+		}
 	}
 }
 
 func (p *WorkerPool) Stop() {
 	p.stopOnce.Do(func() {
-		p.isStop.Store(true)
+		p.submitMu.Lock()
+		p.stopped = true
 		close(p.jobs)
+		p.submitMu.Unlock()
+
 		p.wg.Wait()
 	})
 }

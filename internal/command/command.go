@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gowa/internal/storage"
+	"gowa/internal/util"
 
 	"go.mau.fi/whatsmeow"
 	waProto "go.mau.fi/whatsmeow/proto/waE2E"
@@ -33,12 +34,15 @@ type Context struct {
 	IsGroup   bool
 	IsFromMe  bool
 	IsOwner   bool
+	IsSubBot  bool
+	SubBotID  string
 	Command   string
 	Args      []string
 	RawArgs   string
 	BotPrefix string
 	Config    *storage.Config
 	SentCache *SentCache
+	SubBots   SubBotManager
 }
 
 func (c *Context) sendInternal(target types.JID, msg *waProto.Message) error {
@@ -50,9 +54,28 @@ func (c *Context) sendInternal(target types.JID, msg *waProto.Message) error {
 	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
+	start := time.Now()
 	resp, err := c.Client.SendMessage(sendCtx, target.ToNonAD(), msg)
-	if err == nil && c.SentCache != nil && resp.ID != "" {
-		c.SentCache.Add(string(resp.ID))
+	elapsed := time.Since(start)
+	if err == nil {
+		if c.SentCache != nil && resp.ID != "" {
+			c.SentCache.Add(string(resp.ID))
+		}
+		if elapsed > 1500*time.Millisecond {
+			dt := resp.DebugTimings
+			util.Warn("SlowSend", "Kirim ke %s memakan %v (queue=%v lid=%v parts=%v devs=%v grpEnc=%v peerEnc=%v send=%v resp=%v)",
+				target.ToNonAD().User,
+				elapsed.Round(time.Millisecond),
+				dt.Queue.Round(time.Millisecond),
+				dt.LIDFetch.Round(time.Millisecond),
+				dt.GetParticipants.Round(time.Millisecond),
+				dt.GetDevices.Round(time.Millisecond),
+				dt.GroupEncrypt.Round(time.Millisecond),
+				dt.PeerEncrypt.Round(time.Millisecond),
+				dt.Send.Round(time.Millisecond),
+				dt.Resp.Round(time.Millisecond),
+			)
+		}
 	}
 	return err
 }

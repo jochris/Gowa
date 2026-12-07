@@ -21,11 +21,14 @@ import (
 )
 
 type Bot struct {
-	Config    *storage.Config
-	Client    *whatsmeow.Client
-	Container *sqlstore.Container
-	Pool      *WorkerPool
-	SentCache *command.SentCache
+	Config         *storage.Config
+	Client         *whatsmeow.Client
+	Container      *sqlstore.Container
+	Pool           *WorkerPool
+	SentCache      *command.SentCache
+	State          *clientState
+	SubBots        *SubBotManager
+	stopNodeFilter context.CancelFunc
 }
 
 func New(cfg *storage.Config) (*Bot, error) {
@@ -52,20 +55,33 @@ func New(cfg *storage.Config) (*Bot, error) {
 	client.ManualHistorySyncDownload = true
 	client.DisableManualHistorySyncReceipt = true
 
-	debug.SetGCPercent(25)
+	debug.SetGCPercent(60)
 
 	pool := NewWorkerPool(128)
 	sentCache := command.NewSentCache()
+	state := newClientState("WARMER")
+	subBots := NewSubBotManager(cfg, client, pool)
 
-	InstallNodeFilter(client, cfg)
-	client.AddEventHandler(EventHandler(client, cfg, pool, sentCache))
-
-	return &Bot{
-		Config:    cfg,
+	nodeFilterCtx, nodeFilterCancel := context.WithCancel(context.Background())
+	InstallNodeFilter(nodeFilterCtx, client, cfg, state)
+	client.AddEventHandler(EventHandler(EventHandlerOptions{
 		Client:    client,
-		Container: container,
+		Config:    cfg,
 		Pool:      pool,
 		SentCache: sentCache,
+		State:     state,
+		SubBots:   subBots,
+	}))
+
+	return &Bot{
+		Config:         cfg,
+		Client:         client,
+		Container:      container,
+		Pool:           pool,
+		SentCache:      sentCache,
+		State:          state,
+		SubBots:        subBots,
+		stopNodeFilter: nodeFilterCancel,
 	}, nil
 }
 
@@ -74,7 +90,7 @@ func (b *Bot) Start() error {
 	defer cancel()
 
 	go func() {
-		ticker := time.NewTicker(2 * time.Minute)
+		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
 		for {
 			select {
@@ -98,15 +114,28 @@ func (b *Bot) Start() error {
 		}
 	}
 
+	if b.SubBots != nil {
+		b.SubBots.RestoreSaved(ctx)
+	}
+
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 	<-sigChan
 
 	fmt.Println()
 	util.Info("Shutdown", "Mematikan bot dan membersihkan proses...")
+	if b.State != nil && b.State.warmer != nil {
+		b.State.warmer.Cancel()
+	}
+	if b.SubBots != nil {
+		b.SubBots.StopAll()
+	}
 	b.Pool.Stop()
 	b.SentCache.Stop()
 	b.Client.Disconnect()
+	if b.stopNodeFilter != nil {
+		b.stopNodeFilter()
+	}
 	_ = b.Container.Close()
 	util.Success("Shutdown", "Bot berhasil dimatikan dengan aman.")
 	return nil
