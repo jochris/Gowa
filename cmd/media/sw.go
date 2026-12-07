@@ -694,3 +694,39 @@ func generateVideoThumb(baseCtx context.Context, videoPath string) []byte {
 	b, _ := os.ReadFile(thumbPath)
 	return b
 }
+
+func convertAudioToOpus(ctx context.Context, inputData []byte) ([]byte, uint32, error) {
+	tmpDir, err := os.MkdirTemp("", "gowa_sw_audio_*")
+	if err != nil {
+		return nil, 0, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	inPath := filepath.Join(tmpDir, "input.bin")
+	outPath := filepath.Join(tmpDir, "output.opus")
+
+	if err := os.WriteFile(inPath, inputData, 0644); err != nil {
+		return nil, 0, err
+	}
+
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-i", inPath, "-vn", "-c:a", "libopus", "-b:a", "128k", "-vbr", "on", "-f", "ogg", "-y", outPath)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, 0, fmt.Errorf("ffmpeg error: %v, output: %s", err, string(out))
+	}
+
+	var durSec uint32
+	probeCmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", outPath)
+	if pOut, err := probeCmd.Output(); err == nil {
+		var f float64
+		if _, scanErr := fmt.Sscanf(strings.TrimSpace(string(pOut)), "%f", &f); scanErr == nil && f > 0 {
+			durSec = uint32(f)
+		}
+	}
+
+	opusBytes, err := os.ReadFile(outPath)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return opusBytes, durSec, nil
+}

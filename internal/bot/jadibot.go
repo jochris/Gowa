@@ -130,6 +130,7 @@ func (m *SubBotManager) buildSubConfig(phone string) *storage.Config {
 		cfg = &storage.Config{
 			FilePath: cfgPath,
 			IsPublic: true,
+			AntiCall: true,
 		}
 	}
 
@@ -140,11 +141,8 @@ func (m *SubBotManager) buildSubConfig(phone string) *storage.Config {
 	cfg.LogLevel = m.mainCfg.LogLevel
 	cfg.IgnoreOffline = m.mainCfg.IgnoreOffline
 	cfg.DeleteReaction = m.mainCfg.DeleteReaction
-	cfg.LuneeAPIKey = ""
-	cfg.YTDLAPIKey = ""
 	cfg.OwnerNumbers = []string{phone}
 	cfg.FilePath = cfgPath
-	cfg.Parent = m.mainCfg
 	cfg.Validate()
 	_ = cfg.Save()
 

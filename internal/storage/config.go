@@ -19,12 +19,10 @@ type Config struct {
 	IsPublic       bool     `json:"is_public"`
 	OwnerNumbers   []string `json:"owner_numbers"`
 	IgnoreOffline  bool     `json:"ignore_offline"`
+	AntiCall       bool     `json:"anti_call"`
 	DeleteReaction string   `json:"delete_reaction"`
-	LuneeAPIKey    string   `json:"lunee_api_key"`
-	YTDLAPIKey     string   `json:"ytdl_api_key,omitempty"`
 	MaxSubBots     int      `json:"max_subbots,omitempty"`
 	FilePath       string   `json:"-"`
-	Parent         *Config  `json:"-"`
 }
 
 func defaultConfig() Config {
@@ -37,9 +35,8 @@ func defaultConfig() Config {
 		IsPublic:       true,
 		OwnerNumbers:   []string{},
 		IgnoreOffline:  true,
+		AntiCall:       true,
 		DeleteReaction: "❌",
-		LuneeAPIKey:    "",
-		YTDLAPIKey:     "",
 		MaxSubBots:     10,
 		FilePath:       "config.json",
 	}
@@ -67,16 +64,6 @@ func (c *Config) Validate() {
 	if strings.TrimSpace(c.DeleteReaction) == "" {
 		c.DeleteReaction = "❌"
 	}
-	if strings.TrimSpace(c.LuneeAPIKey) == "" {
-		if envKey := strings.TrimSpace(os.Getenv("LUNEE_API_KEY")); envKey != "" {
-			c.LuneeAPIKey = envKey
-		}
-	}
-	if strings.TrimSpace(c.YTDLAPIKey) == "" {
-		if envKey := strings.TrimSpace(os.Getenv("YTDL_API_KEY")); envKey != "" {
-			c.YTDLAPIKey = envKey
-		}
-	}
 	if c.MaxSubBots <= 0 {
 		c.MaxSubBots = 10
 	}
@@ -102,30 +89,24 @@ func (c *Config) ToggleIsPublic() bool {
 	return v
 }
 
-func (c *Config) GetLuneeAPIKey() string {
+func (c *Config) GetAntiCall() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	key := strings.TrimSpace(c.LuneeAPIKey)
-	if key != "" {
-		return key
-	}
-	if c.Parent != nil {
-		return c.Parent.GetLuneeAPIKey()
-	}
-	return strings.TrimSpace(os.Getenv("LUNEE_API_KEY"))
+	return c.AntiCall
 }
 
-func (c *Config) GetYTDLAPIKey() string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	key := strings.TrimSpace(c.YTDLAPIKey)
-	if key != "" {
-		return key
-	}
-	if c.Parent != nil {
-		return c.Parent.GetYTDLAPIKey()
-	}
-	return strings.TrimSpace(os.Getenv("YTDL_API_KEY"))
+func (c *Config) SetAntiCall(v bool) {
+	c.mu.Lock()
+	c.AntiCall = v
+	c.mu.Unlock()
+}
+
+func (c *Config) ToggleAntiCall() bool {
+	c.mu.Lock()
+	c.AntiCall = !c.AntiCall
+	v := c.AntiCall
+	c.mu.Unlock()
+	return v
 }
 
 func (c *Config) Save() error {

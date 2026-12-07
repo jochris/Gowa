@@ -53,8 +53,6 @@ func TestSubBotManagerConfigAndLimits(t *testing.T) {
 		OwnerNumbers:   []string{"62895416602000"},
 		IgnoreOffline:  true,
 		DeleteReaction: "❌",
-		LuneeAPIKey:    "secret-lunee",
-		YTDLAPIKey:     "secret-ytdl",
 		MaxSubBots:     2,
 	}
 

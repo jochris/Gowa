@@ -63,9 +63,8 @@ Copy [`config.example.json`](config.example.json) to `config.json` (or run `./go
 | `is_public` | `bool` | `true` | `true` for public mode, `false` for owner-only mode |
 | `owner_numbers` | `string[]` | `[]` | Authorized owner phone numbers |
 | `ignore_offline` | `bool` | `true` | Skip backlog messages during offline sync |
+| `anti_call` | `bool` | `true` | Automatically reject incoming calls |
 | `delete_reaction` | `string` | `"❌"` | Reaction emoji to revoke messages |
-| `lunee_api_key` | `string` | `""` | API key for `.tourl` (env fallback: `LUNEE_API_KEY`) |
-| `ytdl_api_key` | `string` | `""` | API key for `.play` (env fallback: `YTDL_API_KEY`) |
 | `max_subbots` | `int` | `10` | Maximum concurrent sub-bot (`jadibot`) sessions |
 
 ## Testing

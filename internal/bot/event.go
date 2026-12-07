@@ -311,6 +311,9 @@ func handleCallOffer(evt *events.CallOffer, client *whatsmeow.Client, cfg *stora
 	if state.isOfflineEvent(evt.Timestamp, cfg) {
 		return
 	}
+	if cfg != nil && !cfg.GetAntiCall() {
+		return
+	}
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

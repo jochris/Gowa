@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"testing"
-	"time"
 )
 
 func TestParseStickerMetadata(t *testing.T) {
@@ -35,46 +34,6 @@ func TestBuildStickerExif(t *testing.T) {
 	}
 	if !bytes.Contains(exif[22:], []byte(`"PackTest"`)) || !bytes.Contains(exif[22:], []byte(`"AuthorTest"`)) {
 		t.Errorf("exif payload missing metadata: %s", string(exif[22:]))
-	}
-}
-
-func TestExtractVideoID(t *testing.T) {
-	engine, err := NewYTMusicEngine(5*time.Second, "")
-	if err != nil {
-		t.Fatalf("NewYTMusicEngine failed: %v", err)
-	}
-
-	tests := []struct {
-		in   string
-		want string
-	}{
-		{"dQw4w9WgXcQ", "dQw4w9WgXcQ"},
-		{"https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RD1", "dQw4w9WgXcQ"},
-		{"https://youtu.be/dQw4w9WgXcQ?si=abc", "dQw4w9WgXcQ"},
-		{"https://youtube.com/shorts/dQw4w9WgXcQ", "dQw4w9WgXcQ"},
-		{"faded alan walker", ""},
-	}
-	for _, tc := range tests {
-		if got := engine.extractVideoID(tc.in); got != tc.want {
-			t.Errorf("extractVideoID(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
-func TestParseDurationSec(t *testing.T) {
-	tests := []struct {
-		in   string
-		want uint32
-	}{
-		{"3:45", 225},
-		{"1:02:03", 3723},
-		{"-", 0},
-		{"", 0},
-	}
-	for _, tc := range tests {
-		if got := parseDurationSec(tc.in); got != tc.want {
-			t.Errorf("parseDurationSec(%q) = %d, want %d", tc.in, got, tc.want)
-		}
 	}
 }
 
