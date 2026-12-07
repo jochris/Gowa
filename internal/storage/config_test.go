@@ -66,4 +66,13 @@ func TestConfigLoadSaveAndConcurrency(t *testing.T) {
 	if !reloaded.ToggleAntiCall() || !reloaded.GetAntiCall() {
 		t.Error("expected ToggleAntiCall to switch back to true")
 	}
+
+	reloaded.SetPrefix("!")
+	if got := reloaded.GetPrefix(); got != "!" {
+		t.Errorf("GetPrefix() = %q, want !", got)
+	}
+	reloaded.SetPrefix("   ")
+	if got := reloaded.GetPrefix(); got != "." {
+		t.Errorf("empty SetPrefix fallback = %q, want .", got)
+	}
 }

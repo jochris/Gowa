@@ -109,6 +109,25 @@ func (c *Config) ToggleAntiCall() bool {
 	return v
 }
 
+func (c *Config) GetPrefix() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if strings.TrimSpace(c.Prefix) == "" {
+		return "."
+	}
+	return c.Prefix
+}
+
+func (c *Config) SetPrefix(p string) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		p = "."
+	}
+	c.mu.Lock()
+	c.Prefix = p
+	c.mu.Unlock()
+}
+
 func (c *Config) Save() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -12,6 +12,7 @@ type GroupSettings struct {
 	Welcome     bool   `json:"welcome"`
 	WelcomeText string `json:"welcome_text,omitempty"`
 	GoodbyeText string `json:"goodbye_text,omitempty"`
+	Muted       bool   `json:"muted,omitempty"`
 }
 
 type GroupStore struct {

@@ -448,14 +448,30 @@ func handleIncomingMessage(evt *events.Message, opts EventHandlerOptions) {
 
 	ctx := context.Background()
 	senderPN, senderNumber, isOwner := resolveSenderInfo(ctx, evt, client, cfg)
+	prefix := cfg.GetPrefix()
 
-	trigger, args, rawArgs, isShortcut, ok := parseCommandInputWithOptions(rawText, cfg.Prefix, isOwner, opts.IsSubBot)
+	groupMuted := false
+	if evt.Info.IsGroup && cfg != nil {
+		groupMuted = storage.GetGroupStore(cfg.DBPath).Get(evt.Info.Chat.ToNonAD().String()).Muted
+	}
+
+	trigger, args, rawArgs, isShortcut, ok := parseCommandInputWithOptions(rawText, prefix, isOwner, opts.IsSubBot)
+
+	if !groupMuted && (cfg.GetIsPublic() || isOwner) {
+		isAFKCmd := ok && trigger == "afk"
+		handleAFKActivity(ctx, evt, client, cfg, sentCache, senderPN, isAFKCmd)
+	}
+
 	if !ok {
 		return
 	}
 
 	if !cfg.GetIsPublic() && !isOwner {
-		util.Warn("Mode", "Perintah .%s dari %s diabaikan (Mode bot saat ini: Self)", trigger, senderNumber)
+		util.Warn("Mode", "Perintah %s%s dari %s diabaikan (Mode bot saat ini: Self)", prefix, trigger, senderNumber)
+		return
+	}
+
+	if groupMuted && !isOwner && !isMuteToggleTrigger(trigger) {
 		return
 	}
 
@@ -469,7 +485,7 @@ func handleIncomingMessage(evt *events.Message, opts EventHandlerOptions) {
 		chatIdentifier = "Private"
 	}
 
-	logPrefix := cfg.Prefix
+	logPrefix := prefix
 	if isShortcut {
 		logPrefix = ""
 	}
@@ -494,7 +510,7 @@ func handleIncomingMessage(evt *events.Message, opts EventHandlerOptions) {
 		Command:   trigger,
 		Args:      args,
 		RawArgs:   rawArgs,
-		BotPrefix: cfg.Prefix,
+		BotPrefix: prefix,
 		Config:    cfg,
 		SentCache: sentCache,
 		SubBots:   opts.SubBots,
@@ -506,6 +522,153 @@ func handleIncomingMessage(evt *events.Message, opts EventHandlerOptions) {
 
 	if !pool.Submit(cmd, cmdCtx, trigger) {
 		util.Warn("OVERLOAD", "Queue worker penuh, perintah %s dari %s diabaikan", trigger, senderNumber)
+	}
+}
+
+func isMuteToggleTrigger(trigger string) bool {
+	switch trigger {
+	case "mute", "unmute", "mutegc", "unmutegc":
+		return true
+	default:
+		return false
+	}
+}
+
+func handleAFKActivity(
+	ctx context.Context,
+	evt *events.Message,
+	client *whatsmeow.Client,
+	cfg *storage.Config,
+	sentCache *command.SentCache,
+	senderPN types.JID,
+	isAFKCmd bool,
+) {
+	if client == nil || cfg == nil || evt == nil {
+		return
+	}
+
+	store := storage.GetAFKStore(cfg.DBPath)
+	senderUser := evt.Info.Sender.ToNonAD().User
+	senderPNUser := ""
+	if !senderPN.IsEmpty() {
+		senderPNUser = senderPN.ToNonAD().User
+	}
+
+	if !isAFKCmd {
+		if entry, wasAFK := store.Clear(senderUser, senderPNUser); wasAFK {
+			dur := storage.FormatAFKDuration(time.Since(entry.Since))
+			mentionJID := evt.Info.Sender.ToNonAD()
+			text := fmt.Sprintf("👋 Selamat datang kembali @%s!\nKamu tidak lagi AFK (durasi: *%s*).", mentionJID.User, dur)
+			go sendAFKReply(evt, client, sentCache, text, []string{mentionJID.String()})
+		}
+	}
+
+	if !evt.Info.IsGroup {
+		return
+	}
+
+	unwrapped := command.UnwrapMessage(evt.Message)
+	ci := extractMessageContextInfo(unwrapped)
+	if ci == nil {
+		return
+	}
+
+	var candidates []types.JID
+	seen := make(map[string]struct{})
+	addCandidate := func(raw string) {
+		if raw == "" {
+			return
+		}
+		j, err := types.ParseJID(raw)
+		if err != nil || j.IsEmpty() {
+			return
+		}
+		j = j.ToNonAD()
+		if j.User == senderUser || (senderPNUser != "" && j.User == senderPNUser) {
+			return
+		}
+		if _, exists := seen[j.User]; exists {
+			return
+		}
+		seen[j.User] = struct{}{}
+		candidates = append(candidates, j)
+	}
+
+	for _, m := range ci.GetMentionedJID() {
+		addCandidate(m)
+	}
+	if ci.GetQuotedMessage() != nil {
+		addCandidate(ci.GetParticipant())
+	}
+
+	if len(candidates) == 0 {
+		return
+	}
+
+	var lines []string
+	var mentions []string
+	for _, j := range candidates {
+		lookupUsers := []string{j.User}
+		if j.Server == types.HiddenUserServer && client.Store != nil {
+			if alt, err := client.Store.GetAltJID(ctx, j); err == nil && !alt.IsEmpty() {
+				lookupUsers = append(lookupUsers, alt.ToNonAD().User)
+			}
+		}
+		if entry, isAFK := store.Lookup(lookupUsers...); isAFK {
+			dur := storage.FormatAFKDuration(time.Since(entry.Since))
+			lines = append(lines, fmt.Sprintf("💤 @%s sedang *AFK* (%s lalu)\n• *Alasan:* %s", j.User, dur, entry.Reason))
+			mentions = append(mentions, j.String())
+		}
+	}
+
+	if len(lines) > 0 {
+		go sendAFKReply(evt, client, sentCache, strings.Join(lines, "\n\n"), mentions)
+	}
+}
+
+func extractMessageContextInfo(msg *waProto.Message) *waProto.ContextInfo {
+	if msg == nil {
+		return nil
+	}
+	switch {
+	case msg.ExtendedTextMessage != nil:
+		return msg.ExtendedTextMessage.GetContextInfo()
+	case msg.ImageMessage != nil:
+		return msg.ImageMessage.GetContextInfo()
+	case msg.VideoMessage != nil:
+		return msg.VideoMessage.GetContextInfo()
+	case msg.DocumentMessage != nil:
+		return msg.DocumentMessage.GetContextInfo()
+	default:
+		return nil
+	}
+}
+
+func sendAFKReply(evt *events.Message, client *whatsmeow.Client, sentCache *command.SentCache, text string, mentions []string) {
+	sendCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	var participant *string
+	if evt.Info.IsGroup {
+		p := evt.Info.Sender.ToNonAD().String()
+		participant = proto.String(p)
+	}
+
+	msg := &waProto.Message{
+		ExtendedTextMessage: &waProto.ExtendedTextMessage{
+			Text: proto.String(text),
+			ContextInfo: &waProto.ContextInfo{
+				StanzaID:      proto.String(evt.Info.ID),
+				Participant:   participant,
+				QuotedMessage: evt.Message,
+				MentionedJID:  mentions,
+			},
+		},
+	}
+
+	resp, err := client.SendMessage(sendCtx, evt.Info.Chat.ToNonAD(), msg)
+	if err == nil && sentCache != nil && resp.ID != "" {
+		sentCache.Add(string(resp.ID))
 	}
 }
 
