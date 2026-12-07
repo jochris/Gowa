@@ -26,20 +26,20 @@ func handleSetPrefix(ctx *command.Context) error {
 
 	newPrefix := strings.TrimSpace(ctx.RawArgs)
 	if newPrefix == "" {
-		return ctx.Reply(fmt.Sprintf("*Prefix saat ini:* `%s`\n*Usage:* `%ssetprefix <prefix_baru>`", ctx.Config.GetPrefix(), ctx.BotPrefix))
+		return ctx.Reply(fmt.Sprintf("*Prefix:* `%s`\n*Usage:* `%ssetprefix <prefix>`", ctx.Config.GetPrefix(), ctx.BotPrefix))
 	}
 
 	if strings.ContainsAny(newPrefix, " \t\n\r") {
-		return ctx.Reply("❌ Prefix tidak boleh mengandung spasi.")
+		return ctx.Reply("*Error:* Prefix tidak boleh mengandung spasi.")
 	}
 	if utf8.RuneCountInString(newPrefix) > 5 {
-		return ctx.Reply("❌ Prefix maksimal 5 karakter.")
+		return ctx.Reply("*Error:* Prefix maksimal 5 karakter.")
 	}
 
 	ctx.Config.SetPrefix(newPrefix)
 	if err := ctx.Config.Save(); err != nil {
-		return ctx.Reply("❌ Prefix berubah di memori, namun gagal disimpan ke config: " + err.Error())
+		return ctx.Reply("*Error:* Prefix berubah di memori, gagal simpan config: " + err.Error())
 	}
 
-	return ctx.Reply(fmt.Sprintf("✅ *Prefix diubah menjadi:* `%s`", newPrefix))
+	return ctx.Reply(fmt.Sprintf("*Prefix:* `%s`", newPrefix))
 }

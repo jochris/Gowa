@@ -38,10 +38,10 @@ func handleListGroup(ctx *command.Context) error {
 
 	groups, err := ctx.Client.GetJoinedGroups(reqCtx)
 	if err != nil {
-		return ctx.Reply("❌ Gagal mengambil daftar grup: " + err.Error())
+		return ctx.Reply("*Error:* Gagal mengambil daftar grup: " + err.Error())
 	}
 	if len(groups) == 0 {
-		return ctx.Reply("📋 Bot belum bergabung di grup mana pun.")
+		return ctx.Reply("*Group List*\n\nBelum ada grup terdaftar.")
 	}
 
 	sort.Slice(groups, func(i, j int) bool {
@@ -52,7 +52,7 @@ func handleListGroup(ctx *command.Context) error {
 	totalMembers := 0
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("📋 *Daftar Grup (%d)*\n\n", len(groups)))
+	sb.WriteString("*Group List*\n\n")
 
 	for i, g := range groups {
 		name := strings.TrimSpace(g.GroupName.Name)
@@ -73,14 +73,15 @@ func handleListGroup(ctx *command.Context) error {
 		if settings.Welcome {
 			flags = append(flags, "welcome")
 		}
-		flagStr := ""
-		if len(flags) > 0 {
-			flagStr = " [" + strings.Join(flags, ", ") + "]"
-		}
 
-		sb.WriteString(fmt.Sprintf("%d. *%s* (%d anggota)%s\n   `%s`\n", i+1, name, memberCount, flagStr, g.JID.ToNonAD().String()))
+		sb.WriteString(fmt.Sprintf("%d. *%s*\n", i+1, name))
+		sb.WriteString(fmt.Sprintf("   - *Members:* %d\n", memberCount))
+		sb.WriteString(fmt.Sprintf("   - *JID:* `%s`\n", g.JID.ToNonAD().String()))
+		if len(flags) > 0 {
+			sb.WriteString(fmt.Sprintf("   - *Status:* `%s`\n", strings.Join(flags, ", ")))
+		}
 	}
 
-	sb.WriteString(fmt.Sprintf("\n_Total: %d grup | %d anggota_", len(groups), totalMembers))
+	sb.WriteString(fmt.Sprintf("\n- *Total Groups:* %d\n- *Total Members:* %d", len(groups), totalMembers))
 	return ctx.Reply(strings.TrimSpace(sb.String()))
 }

@@ -42,10 +42,10 @@ func handleAFK(ctx *command.Context) error {
 	store := storage.GetAFKStore(ctx.Config.DBPath)
 	entry, err := store.Set(primaryUser, altUser, name, reason)
 	if err != nil {
-		return ctx.Reply("❌ Gagal menyimpan status AFK: " + err.Error())
+		return ctx.Reply("*Error:* Gagal menyimpan status AFK: " + err.Error())
 	}
 
 	mentionJID := ctx.Sender.ToNonAD()
-	text := fmt.Sprintf("💤 @%s sekarang sedang *AFK*\n• *Alasan:* %s", mentionJID.User, entry.Reason)
+	text := fmt.Sprintf("*AFK*\n- *User:* @%s\n- *Reason:* %s", mentionJID.User, entry.Reason)
 	return ctx.ReplyWithMentions(text, mentionJID.String())
 }

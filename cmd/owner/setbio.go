@@ -30,10 +30,10 @@ func handleSetBio(ctx *command.Context) error {
 
 	bio := strings.TrimSpace(ctx.RawArgs)
 	if bio == "" {
-		return ctx.Reply(fmt.Sprintf("*Usage:* `%ssetbio <teks bio baru>`", ctx.BotPrefix))
+		return ctx.Reply(fmt.Sprintf("*Usage:* `%ssetbio <text>`", ctx.BotPrefix))
 	}
 	if utf8.RuneCountInString(bio) > 139 {
-		return ctx.Reply("❌ Bio WhatsApp maksimal 139 karakter.")
+		return ctx.Reply("*Error:* Bio WhatsApp maksimal 139 karakter.")
 	}
 
 	ctx.Typing()
@@ -46,8 +46,8 @@ func handleSetBio(ctx *command.Context) error {
 	defer cancel()
 
 	if err := ctx.Client.SetStatusMessage(reqCtx, types.SetStatusInput{Text: &bio}); err != nil {
-		return ctx.Reply("❌ Gagal mengubah bio bot: " + err.Error())
+		return ctx.Reply("*Error:* Gagal mengubah bio bot: " + err.Error())
 	}
 
-	return ctx.Reply(fmt.Sprintf("✅ *Bio bot berhasil diperbarui:*\n%s", bio))
+	return ctx.Reply(fmt.Sprintf("*Bio Updated*\n- *Text:* %s", bio))
 }

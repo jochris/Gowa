@@ -558,7 +558,7 @@ func handleAFKActivity(
 		if entry, wasAFK := store.Clear(senderUser, senderPNUser); wasAFK {
 			dur := storage.FormatAFKDuration(time.Since(entry.Since))
 			mentionJID := evt.Info.Sender.ToNonAD()
-			text := fmt.Sprintf("👋 Selamat datang kembali @%s!\nKamu tidak lagi AFK (durasi: *%s*).", mentionJID.User, dur)
+			text := fmt.Sprintf("*AFK Ended*\n- *User:* @%s\n- *Duration:* %s", mentionJID.User, dur)
 			go sendAFKReply(evt, client, sentCache, text, []string{mentionJID.String()})
 		}
 	}
@@ -616,7 +616,7 @@ func handleAFKActivity(
 		}
 		if entry, isAFK := store.Lookup(lookupUsers...); isAFK {
 			dur := storage.FormatAFKDuration(time.Since(entry.Since))
-			lines = append(lines, fmt.Sprintf("💤 @%s sedang *AFK* (%s lalu)\n• *Alasan:* %s", j.User, dur, entry.Reason))
+			lines = append(lines, fmt.Sprintf("*User AFK*\n- *User:* @%s\n- *Reason:* %s\n- *Since:* %s lalu", j.User, entry.Reason, dur))
 			mentions = append(mentions, j.String())
 		}
 	}
