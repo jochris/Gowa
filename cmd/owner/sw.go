@@ -1,4 +1,4 @@
-package media
+package owner
 
 import (
 	"bytes"
@@ -54,7 +54,7 @@ func init() {
 	command.Register(&command.Command{
 		Name:    "sw",
 		Cmd:     "sw",
-		Categ:   "media",
+		Categ:   "owner",
 		Desc:    "Upload Status WhatsApp HD (anti-burik) dari foto, video, dokumen foto/video, audio, atau teks",
 		Alias:   []string{"upsw", "story", "status"},
 		Execute: handleSW,
