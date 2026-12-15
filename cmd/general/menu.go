@@ -20,13 +20,35 @@ func init() {
 }
 
 func handleMenu(ctx *command.Context) error {
-	categories := command.GetCategories()
-
-	var sb strings.Builder
 	botTitle := "GOWA"
 	if ctx.Config != nil && ctx.Config.BotName != "" {
 		botTitle = strings.ToUpper(ctx.Config.BotName)
 	}
+
+	return linkpreview.Reply(ctx, BuildMenuText(botTitle, ctx.BotPrefix, ctx.IsOwner), linkpreview.LinkPreview{
+		URL:             "https://github.com/jochris/Gowa",
+		Title:           botTitle,
+		Description:     "Daftar perintah bot",
+		Thumbnail:       linkpreview.MenuThumbnail,
+		InlineThumbnail: linkpreview.MenuThumbnailSmall,
+	})
+}
+
+// BuildMenuText renders the command list. The owner category is only
+// included when isOwner is true, so non-owners never see owner features.
+func BuildMenuText(botTitle, prefix string, isOwner bool) string {
+	categories := command.GetCategories()
+	if !isOwner {
+		visible := categories[:0]
+		for _, cat := range categories {
+			if !strings.EqualFold(cat, "owner") {
+				visible = append(visible, cat)
+			}
+		}
+		categories = visible
+	}
+
+	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("*%s - Command List*\n\n", botTitle))
 
 	for i, cat := range categories {
@@ -42,7 +64,7 @@ func handleMenu(ctx *command.Context) error {
 				for _, a := range cmd.Alias {
 					clean := strings.TrimPrefix(a, ".")
 					if !strings.EqualFold(clean, cmd.Cmd) {
-						firstAlias = fmt.Sprintf(" _(%s%s)_", ctx.BotPrefix, clean)
+						firstAlias = fmt.Sprintf(" _(%s%s)_", prefix, clean)
 						break
 					}
 				}
@@ -51,7 +73,7 @@ func handleMenu(ctx *command.Context) error {
 			if strings.HasPrefix(cmd.Cmd, "$") {
 				sb.WriteString(fmt.Sprintf("- `%s <cmd>`%s\n", cmd.Cmd, firstAlias))
 			} else {
-				sb.WriteString(fmt.Sprintf("- `%s%s`%s\n", ctx.BotPrefix, cmd.Cmd, firstAlias))
+				sb.WriteString(fmt.Sprintf("- `%s%s`%s\n", prefix, cmd.Cmd, firstAlias))
 			}
 		}
 		if i < len(categories)-1 {
@@ -59,11 +81,5 @@ func handleMenu(ctx *command.Context) error {
 		}
 	}
 
-	return linkpreview.Reply(ctx, strings.TrimSpace(sb.String()), linkpreview.LinkPreview{
-		URL:             "https://github.com/jochris/Gowa",
-		Title:           botTitle,
-		Description:     "Daftar perintah bot",
-		Thumbnail:       linkpreview.MenuThumbnail,
-		InlineThumbnail: linkpreview.MenuThumbnailSmall,
-	})
+	return strings.TrimSpace(sb.String())
 }
