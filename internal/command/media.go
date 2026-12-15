@@ -27,7 +27,7 @@ func (c *Context) React(emoji string) error {
 
 func (c *Context) ReactTo(targetID types.MessageID, targetSender types.JID, emoji string) error {
 	reactionMsg := c.Client.BuildReaction(c.Chat, targetSender, targetID, emoji)
-	return c.sendInternal(c.Chat, reactionMsg)
+	return c.SendInternal(c.Chat, reactionMsg)
 }
 
 func (c *Context) MarkRead() error {
@@ -48,7 +48,7 @@ func (c *Context) MarkRead() error {
 
 func (c *Context) Revoke(targetID types.MessageID, targetSender types.JID) error {
 	revokeMsg := c.Client.BuildRevoke(c.Chat, targetSender, targetID)
-	return c.sendInternal(c.Chat, revokeMsg)
+	return c.SendInternal(c.Chat, revokeMsg)
 }
 
 func (c *Context) DownloadMedia(msg *waProto.Message) ([]byte, error) {
@@ -143,7 +143,7 @@ func (c *Context) GetQuotedMessage() *waProto.Message {
 	return nil
 }
 
-func (c *Context) uploadMedia(data []byte, mediaType whatsmeow.MediaType, label string, timeout time.Duration) (whatsmeow.UploadResponse, error) {
+func (c *Context) UploadMedia(data []byte, mediaType whatsmeow.MediaType, label string, timeout time.Duration) (whatsmeow.UploadResponse, error) {
 	ctx := c.Ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -158,7 +158,7 @@ func (c *Context) uploadMedia(data []byte, mediaType whatsmeow.MediaType, label 
 	return resp, nil
 }
 
-func (c *Context) replyContextInfo(mentions ...string) *waProto.ContextInfo {
+func (c *Context) ReplyContextInfo(mentions ...string) *waProto.ContextInfo {
 	var participant *string
 	if c.IsGroup {
 		participant = proto.String(c.Event.Info.Sender.ToNonAD().String())
@@ -178,7 +178,7 @@ func (c *Context) sendImage(data []byte, mimeType, caption string, reply bool, m
 	if mimeType == "" {
 		mimeType = "image/jpeg"
 	}
-	resp, err := c.uploadMedia(data, whatsmeow.MediaImage, "gambar", 60*time.Second)
+	resp, err := c.UploadMedia(data, whatsmeow.MediaImage, "gambar", 60*time.Second)
 	if err != nil {
 		return err
 	}
@@ -193,9 +193,9 @@ func (c *Context) sendImage(data []byte, mimeType, caption string, reply bool, m
 		FileLength:    &resp.FileLength,
 	}
 	if reply {
-		img.ContextInfo = c.replyContextInfo(mentions...)
+		img.ContextInfo = c.ReplyContextInfo(mentions...)
 	}
-	return c.sendInternal(c.Chat, &waProto.Message{ImageMessage: img})
+	return c.SendInternal(c.Chat, &waProto.Message{ImageMessage: img})
 }
 
 func (c *Context) SendImage(data []byte, mimeType, caption string) error {
@@ -210,7 +210,7 @@ func (c *Context) sendAudio(data []byte, mimeType string, isPtt bool, reply bool
 	if mimeType == "" {
 		mimeType = "audio/ogg; codecs=opus"
 	}
-	resp, err := c.uploadMedia(data, whatsmeow.MediaAudio, "audio", 60*time.Second)
+	resp, err := c.UploadMedia(data, whatsmeow.MediaAudio, "audio", 60*time.Second)
 	if err != nil {
 		return err
 	}
@@ -230,9 +230,9 @@ func (c *Context) sendAudio(data []byte, mimeType string, isPtt bool, reply bool
 		Seconds:       sec,
 	}
 	if reply {
-		audio.ContextInfo = c.replyContextInfo()
+		audio.ContextInfo = c.ReplyContextInfo()
 	}
-	return c.sendInternal(c.Chat, &waProto.Message{AudioMessage: audio})
+	return c.SendInternal(c.Chat, &waProto.Message{AudioMessage: audio})
 }
 
 func (c *Context) SendAudio(data []byte, mimeType string, isPtt bool, seconds ...uint32) error {
@@ -251,7 +251,7 @@ func (c *Context) sendVideo(data []byte, mimeType, caption string, reply bool) e
 	if reply {
 		timeout = 90 * time.Second
 	}
-	resp, err := c.uploadMedia(data, whatsmeow.MediaVideo, "video", timeout)
+	resp, err := c.UploadMedia(data, whatsmeow.MediaVideo, "video", timeout)
 	if err != nil {
 		return err
 	}
@@ -266,9 +266,9 @@ func (c *Context) sendVideo(data []byte, mimeType, caption string, reply bool) e
 		FileLength:    &resp.FileLength,
 	}
 	if reply {
-		video.ContextInfo = c.replyContextInfo()
+		video.ContextInfo = c.ReplyContextInfo()
 	}
-	return c.sendInternal(c.Chat, &waProto.Message{VideoMessage: video})
+	return c.SendInternal(c.Chat, &waProto.Message{VideoMessage: video})
 }
 
 func (c *Context) SendVideo(data []byte, mimeType, caption string) error {
@@ -287,7 +287,7 @@ func (c *Context) sendDocument(data []byte, fileName, mimeType, caption string, 
 	if reply {
 		timeout = 90 * time.Second
 	}
-	resp, err := c.uploadMedia(data, whatsmeow.MediaDocument, "dokumen", timeout)
+	resp, err := c.UploadMedia(data, whatsmeow.MediaDocument, "dokumen", timeout)
 	if err != nil {
 		return err
 	}
@@ -304,9 +304,9 @@ func (c *Context) sendDocument(data []byte, fileName, mimeType, caption string, 
 		FileLength:    &resp.FileLength,
 	}
 	if reply {
-		doc.ContextInfo = c.replyContextInfo()
+		doc.ContextInfo = c.ReplyContextInfo()
 	}
-	return c.sendInternal(c.Chat, &waProto.Message{DocumentMessage: doc})
+	return c.SendInternal(c.Chat, &waProto.Message{DocumentMessage: doc})
 }
 
 func (c *Context) SendDocument(data []byte, fileName, mimeType, caption string) error {
@@ -318,7 +318,7 @@ func (c *Context) ReplyDocument(data []byte, fileName, mimeType, caption string)
 }
 
 func (c *Context) sendSticker(data []byte, isAnimated bool, reply bool) error {
-	resp, err := c.uploadMedia(data, whatsmeow.MediaImage, "stiker", 60*time.Second)
+	resp, err := c.UploadMedia(data, whatsmeow.MediaImage, "stiker", 60*time.Second)
 	if err != nil {
 		return err
 	}
@@ -333,9 +333,9 @@ func (c *Context) sendSticker(data []byte, isAnimated bool, reply bool) error {
 		IsAnimated:    proto.Bool(isAnimated),
 	}
 	if reply {
-		sticker.ContextInfo = c.replyContextInfo()
+		sticker.ContextInfo = c.ReplyContextInfo()
 	}
-	return c.sendInternal(c.Chat, &waProto.Message{StickerMessage: sticker})
+	return c.SendInternal(c.Chat, &waProto.Message{StickerMessage: sticker})
 }
 
 func (c *Context) SendSticker(data []byte, isAnimated bool) error {

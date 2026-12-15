@@ -49,12 +49,12 @@ type Context struct {
 	LastStickerMessage *waProto.Message
 }
 
-func (c *Context) sendInternal(target types.JID, msg *waProto.Message) error {
+func (c *Context) SendInternal(target types.JID, msg *waProto.Message) error {
 	_, err := c.sendInternalWithID(target, msg)
 	return err
 }
 
-func (c *Context) sendInternalExtra(target types.JID, msg *waProto.Message, extra whatsmeow.SendRequestExtra) error {
+func (c *Context) SendInternalExtra(target types.JID, msg *waProto.Message, extra whatsmeow.SendRequestExtra) error {
 	ctx := c.Ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -127,7 +127,7 @@ func (c *Context) Reply(text string) error {
 		},
 	}
 
-	return c.sendInternal(c.Chat, msg)
+	return c.SendInternal(c.Chat, msg)
 }
 
 func (c *Context) ReplyWithID(text string) (types.MessageID, error) {
@@ -157,7 +157,7 @@ func (c *Context) EditMessage(messageID types.MessageID, text string) error {
 			Text: proto.String(text),
 		},
 	})
-	return c.sendInternal(c.Chat, edit)
+	return c.SendInternal(c.Chat, edit)
 }
 
 func (c *Context) ReplyWithMentions(text string, mentions ...string) error {
@@ -183,7 +183,7 @@ func (c *Context) ReplyWithMentions(text string, mentions ...string) error {
 		},
 	}
 
-	return c.sendInternal(c.Chat, msg)
+	return c.SendInternal(c.Chat, msg)
 }
 
 func (c *Context) ReplyInteractive(interactive *waProto.InteractiveMessage) error {
@@ -213,21 +213,21 @@ func (c *Context) ReplyInteractive(interactive *waProto.InteractiveMessage) erro
 		},
 	}
 
-	return c.sendInternal(c.Chat, msg)
+	return c.SendInternal(c.Chat, msg)
 }
 
 func (c *Context) Send(text string) error {
 	msg := &waProto.Message{
 		Conversation: proto.String(text),
 	}
-	return c.sendInternal(c.Chat, msg)
+	return c.SendInternal(c.Chat, msg)
 }
 
 func (c *Context) SendTo(jid types.JID, text string) error {
 	msg := &waProto.Message{
 		Conversation: proto.String(text),
 	}
-	return c.sendInternal(jid, msg)
+	return c.SendInternal(jid, msg)
 }
 
 func (c *Context) Typing() {

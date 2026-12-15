@@ -1,13 +1,13 @@
 package command_test
 
 import (
-	"gowa/internal/command"
+	"gowa/internal/command/button"
 	"strings"
 	"testing"
 )
 
 func TestBuildInteractiveMessage(t *testing.T) {
-	msg, err := command.BuildInteractiveMessage("body", "footer", []command.NativeFlowButton{
+	msg, err := button.BuildInteractiveMessage("body", "footer", []button.NativeFlowButton{
 		{Name: "quick_reply", Params: map[string]any{"display_text": "Ping", "id": ".ping"}},
 		{Name: "single_select", Params: map[string]any{"title": "Pilih"}},
 	}, nil, nil)
@@ -37,7 +37,7 @@ func TestBuildInteractiveMessage(t *testing.T) {
 }
 
 func TestNativeFlowBizNode(t *testing.T) {
-	nodes := command.NativeFlowBizNode()
+	nodes := button.NativeFlowBizNode()
 	if len(nodes) != 1 || nodes[0].Tag != "biz" {
 		t.Fatal("node biz tidak ada")
 	}

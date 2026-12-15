@@ -1,7 +1,7 @@
 package command_test
 
 import (
-	"gowa/internal/command"
+	"gowa/internal/command/linkpreview"
 	"strings"
 	"testing"
 
@@ -9,14 +9,14 @@ import (
 )
 
 func TestBuildLinkPreviewMessage(t *testing.T) {
-	preview := command.LinkPreview{
+	preview := linkpreview.LinkPreview{
 		URL:         "https://github.com/jochris/Gowa",
 		Title:       "Gowa",
 		Description: "WhatsApp bot",
-		Thumbnail:   command.MenuThumbnail,
+		Thumbnail:   linkpreview.MenuThumbnail,
 	}
 
-	msg := command.BuildLinkPreviewMessage("*GOWA - Command List*", preview, nil)
+	msg := linkpreview.BuildLinkPreviewMessage("*GOWA - Command List*", preview, nil)
 	ext := msg.GetExtendedTextMessage()
 	if ext == nil {
 		t.Fatal("expected ExtendedTextMessage")
@@ -55,7 +55,7 @@ func TestBuildLinkPreviewMessage(t *testing.T) {
 
 func TestBuildLinkPreviewMessageKeepsExistingURL(t *testing.T) {
 	url := "https://github.com/jochris/Gowa"
-	msg := command.BuildLinkPreviewMessage("lihat "+url, command.LinkPreview{URL: url}, nil)
+	msg := linkpreview.BuildLinkPreviewMessage("lihat "+url, linkpreview.LinkPreview{URL: url}, nil)
 	text := msg.GetExtendedTextMessage().GetText()
 	if strings.Count(text, url) != 1 {
 		t.Errorf("URL duplicated in %q", text)
@@ -63,12 +63,12 @@ func TestBuildLinkPreviewMessageKeepsExistingURL(t *testing.T) {
 }
 
 func TestBuildLinkPreviewMessageHQThumbnail(t *testing.T) {
-	preview := command.LinkPreview{
+	preview := linkpreview.LinkPreview{
 		URL:             "https://github.com/jochris/Gowa",
 		Title:           "Gowa",
-		Thumbnail:       command.MenuThumbnail,
-		InlineThumbnail: command.MenuThumbnailSmall,
-		HQ: &command.HQThumbnail{
+		Thumbnail:       linkpreview.MenuThumbnail,
+		InlineThumbnail: linkpreview.MenuThumbnailSmall,
+		HQ: &linkpreview.HQThumbnail{
 			DirectPath: "/v/t62.36145-24/test",
 			SHA256:     []byte{1, 2, 3},
 			EncSHA256:  []byte{4, 5, 6},
@@ -78,7 +78,7 @@ func TestBuildLinkPreviewMessageHQThumbnail(t *testing.T) {
 			Timestamp:  1700000000,
 		},
 	}
-	ext := command.BuildLinkPreviewMessage("menu", preview, nil).GetExtendedTextMessage()
+	ext := linkpreview.BuildLinkPreviewMessage("menu", preview, nil).GetExtendedTextMessage()
 	if ext.GetThumbnailDirectPath() != preview.HQ.DirectPath {
 		t.Errorf("thumbnailDirectPath = %q", ext.GetThumbnailDirectPath())
 	}
@@ -93,14 +93,14 @@ func TestBuildLinkPreviewMessageHQThumbnail(t *testing.T) {
 	if ext.GetMediaKeyTimestamp() != preview.HQ.Timestamp {
 		t.Errorf("mediaKeyTimestamp = %d", ext.GetMediaKeyTimestamp())
 	}
-	if len(ext.GetJPEGThumbnail()) != len(command.MenuThumbnailSmall) {
+	if len(ext.GetJPEGThumbnail()) != len(linkpreview.MenuThumbnailSmall) {
 		t.Error("inline thumbnail must be the small fallback")
 	}
 }
 
 func TestHQThumbnailCacheRoundTrip(t *testing.T) {
 	path := t.TempDir() + "/link-preview-cache.json"
-	hq := &command.HQThumbnail{
+	hq := &linkpreview.HQThumbnail{
 		DirectPath: "/v/test",
 		SHA256:     []byte{1},
 		EncSHA256:  []byte{2},
@@ -109,17 +109,17 @@ func TestHQThumbnailCacheRoundTrip(t *testing.T) {
 		Height:     630,
 		Timestamp:  1700000000,
 	}
-	if err := command.SaveHQThumbnailCache(path, "abc", hq); err != nil {
+	if err := linkpreview.SaveHQThumbnailCache(path, "abc", hq); err != nil {
 		t.Fatal(err)
 	}
-	got, err := command.LoadHQThumbnailCache(path, "abc")
+	got, err := linkpreview.LoadHQThumbnailCache(path, "abc")
 	if err != nil || got == nil {
 		t.Fatalf("load = %v, %v", got, err)
 	}
 	if got.DirectPath != hq.DirectPath || got.Width != hq.Width || string(got.MediaKey) != string(hq.MediaKey) {
 		t.Errorf("round trip mismatch: %+v", got)
 	}
-	miss, err := command.LoadHQThumbnailCache(path, "tidak-ada")
+	miss, err := linkpreview.LoadHQThumbnailCache(path, "tidak-ada")
 	if err != nil || miss != nil {
 		t.Errorf("cache miss = %v, %v", miss, err)
 	}

@@ -1,7 +1,7 @@
 package jadibot_test
 
 import (
-	"gowa/cmd/jadibot"
+	"gowa/cmd/jadibot/jadibot"
 	"testing"
 
 	"gowa/internal/command"
