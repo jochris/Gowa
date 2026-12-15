@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,11 +12,11 @@ import (
 )
 
 type AFKEntry struct {
-	User     string    `json:"user"`
-	AltUser  string    `json:"alt_user,omitempty"`
-	Name     string    `json:"name,omitempty"`
-	Reason   string    `json:"reason"`
-	Since    time.Time `json:"since"`
+	User    string    `json:"user"`
+	AltUser string    `json:"alt_user,omitempty"`
+	Name    string    `json:"name,omitempty"`
+	Reason  string    `json:"reason"`
+	Since   time.Time `json:"since"`
 }
 
 type AFKStore struct {
@@ -81,7 +82,9 @@ func (s *AFKStore) saveLocked() error {
 		return fmt.Errorf("gagal menulis data AFK: %w", err)
 	}
 	if err := os.Rename(tmpPath, s.path); err != nil {
-		_ = os.Remove(tmpPath)
+		if rmErr := os.Remove(tmpPath); rmErr != nil {
+			log.Printf("afk: gagal menghapus file sementara %s: %v", tmpPath, rmErr)
+		}
 		return fmt.Errorf("gagal menyimpan data AFK: %w", err)
 	}
 	return nil
@@ -163,7 +166,9 @@ func (s *AFKStore) Clear(users ...string) (AFKEntry, bool) {
 	if !ok {
 		return AFKEntry{}, false
 	}
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		log.Printf("afk: gagal menyimpan data AFK: %v", err)
+	}
 	return entry, true
 }
 

@@ -99,7 +99,7 @@ func handleGet(ctx *command.Context) error {
 	fileName := resolveFileName(targetURL, resp.Header.Get("Content-Disposition"), mediaType)
 	fileSizeFormatted := util.FormatBytes(int64(len(bodyBytes)))
 
-	if isTextContent(mediaType, bodyBytes) {
+	if IsTextContent(mediaType, bodyBytes) {
 		formattedText := string(bodyBytes)
 
 		if strings.Contains(mediaType, "json") || (len(bodyBytes) > 0 && (bodyBytes[0] == '{' || bodyBytes[0] == '[')) {
@@ -178,7 +178,7 @@ func handleGet(ctx *command.Context) error {
 	}
 }
 
-func findURLInText(text string) string {
+func FindURLInText(text string) string {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return ""
@@ -202,7 +202,7 @@ func cleanURL(u string) string {
 
 func extractTargetURL(ctx *command.Context) string {
 	if ctx.RawArgs != "" {
-		if u := findURLInText(ctx.RawArgs); u != "" {
+		if u := FindURLInText(ctx.RawArgs); u != "" {
 			return u
 		}
 	}
@@ -210,38 +210,38 @@ func extractTargetURL(ctx *command.Context) string {
 	quotedMsg := ctx.GetQuotedMessage()
 	if quotedMsg != nil {
 		if ext := quotedMsg.GetExtendedTextMessage(); ext != nil {
-			if u := findURLInText(ext.GetText()); u != "" {
+			if u := FindURLInText(ext.GetText()); u != "" {
 				return u
 			}
-			if u := findURLInText(ext.GetMatchedText()); u != "" {
+			if u := FindURLInText(ext.GetMatchedText()); u != "" {
 				return u
 			}
-			if u := findURLInText(ext.GetVideoContentURL()); u != "" {
+			if u := FindURLInText(ext.GetVideoContentURL()); u != "" {
 				return u
 			}
 			if ext.GetContextInfo() != nil && ext.GetContextInfo().GetExternalAdReply() != nil {
-				if u := findURLInText(ext.GetContextInfo().GetExternalAdReply().GetSourceURL()); u != "" {
+				if u := FindURLInText(ext.GetContextInfo().GetExternalAdReply().GetSourceURL()); u != "" {
 					return u
 				}
 			}
 		}
 		if conv := quotedMsg.GetConversation(); conv != "" {
-			if u := findURLInText(conv); u != "" {
+			if u := FindURLInText(conv); u != "" {
 				return u
 			}
 		}
 		if img := quotedMsg.GetImageMessage(); img != nil {
-			if u := findURLInText(img.GetCaption()); u != "" {
+			if u := FindURLInText(img.GetCaption()); u != "" {
 				return u
 			}
 		}
 		if vid := quotedMsg.GetVideoMessage(); vid != nil {
-			if u := findURLInText(vid.GetCaption()); u != "" {
+			if u := FindURLInText(vid.GetCaption()); u != "" {
 				return u
 			}
 		}
 		if doc := quotedMsg.GetDocumentMessage(); doc != nil {
-			if u := findURLInText(doc.GetCaption()); u != "" {
+			if u := FindURLInText(doc.GetCaption()); u != "" {
 				return u
 			}
 		}
@@ -274,7 +274,7 @@ func resolveFileName(targetURL, contentDisp, mediaType string) string {
 	return "file.bin"
 }
 
-func isTextContent(mediaType string, body []byte) bool {
+func IsTextContent(mediaType string, body []byte) bool {
 	if strings.HasPrefix(mediaType, "text/") {
 		return true
 	}

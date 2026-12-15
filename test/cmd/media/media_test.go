@@ -1,30 +1,31 @@
-package media
+package media_test
 
 import (
 	"bytes"
 	"encoding/binary"
+	"gowa/cmd/media"
 	"testing"
 )
 
 func TestParseStickerMetadata(t *testing.T) {
-	p, a := parseStickerMetadata("")
-	if p != defaultStickerPack || a != defaultStickerAuthor {
-		t.Errorf("empty args = (%q, %q), want (%q, %q)", p, a, defaultStickerPack, defaultStickerAuthor)
+	p, a := media.ParseStickerMetadata("")
+	if p != media.DefaultStickerPack || a != media.DefaultStickerAuthor {
+		t.Errorf("empty args = (%q, %q), want (%q, %q)", p, a, media.DefaultStickerPack, media.DefaultStickerAuthor)
 	}
 
-	p, a = parseStickerMetadata("MyPack | MyAuthor")
+	p, a = media.ParseStickerMetadata("MyPack | MyAuthor")
 	if p != "MyPack" || a != "MyAuthor" {
 		t.Errorf("pipe args = (%q, %q), want (MyPack, MyAuthor)", p, a)
 	}
 
-	p, a = parseStickerMetadata("OnlyPack")
-	if p != "OnlyPack" || a != defaultStickerAuthor {
-		t.Errorf("single arg = (%q, %q), want (OnlyPack, %q)", p, a, defaultStickerAuthor)
+	p, a = media.ParseStickerMetadata("OnlyPack")
+	if p != "OnlyPack" || a != media.DefaultStickerAuthor {
+		t.Errorf("single arg = (%q, %q), want (OnlyPack, %q)", p, a, media.DefaultStickerAuthor)
 	}
 }
 
 func TestBuildStickerExif(t *testing.T) {
-	exif := buildStickerExif("PackTest", "AuthorTest")
+	exif := media.BuildStickerExif("PackTest", "AuthorTest")
 	if len(exif) <= 22 {
 		t.Fatalf("exif too short: %d", len(exif))
 	}

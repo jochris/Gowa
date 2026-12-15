@@ -51,7 +51,7 @@ func handleHidetag(ctx *command.Context) error {
 		text = "📢 Pengumuman Grup"
 	}
 
-	mentions := collectAllMentions(acc.info)
+	mentions := CollectAllMentions(acc.info)
 	msg := &waProto.Message{
 		ExtendedTextMessage: &waProto.ExtendedTextMessage{
 			Text: proto.String(text),

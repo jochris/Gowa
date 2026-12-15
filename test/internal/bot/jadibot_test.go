@@ -1,7 +1,8 @@
-package bot
+package bot_test
 
 import (
 	"context"
+	"gowa/internal/bot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,33 +12,33 @@ import (
 )
 
 func TestSubBotBlocksShellShortcut(t *testing.T) {
-	trig, _, _, _, ok := parseCommandInputWithOptions("$ ls -la", ".", true, false)
+	trig, _, _, _, ok := bot.ParseCommandInputWithOptions("$ ls -la", ".", true, false)
 	if !ok || trig != "$" {
 		t.Fatalf("main bot owner should be allowed $ shortcut, got ok=%v trig=%q", ok, trig)
 	}
 
-	trig, _, _, _, ok = parseCommandInputWithOptions("$ ls -la", ".", true, true)
+	trig, _, _, _, ok = bot.ParseCommandInputWithOptions("$ ls -la", ".", true, true)
 	if ok || trig != "" {
 		t.Fatalf("sub-bot must NEVER allow $ shortcut even for sub-bot owner, got ok=%v trig=%q", ok, trig)
 	}
 }
 
 func TestClientStateIsolation(t *testing.T) {
-	mainState := newClientState("MAIN")
-	subState := newClientState("SUB")
+	mainState := bot.NewClientState("MAIN")
+	subState := bot.NewClientState("SUB")
 
-	mainState.isOfflineSyncing.Store(true)
-	if subState.isOfflineSyncing.Load() {
+	mainState.SetOfflineSyncing(true)
+	if subState.IsOfflineSyncing() {
 		t.Fatal("subState should not share isOfflineSyncing with mainState")
 	}
 
 	cfg := &storage.Config{IgnoreOffline: true}
 	past := time.Now().Add(-10 * time.Minute)
-	subState.setConnectedNow()
-	if !subState.isOfflineEvent(past, cfg) {
+	subState.SetConnectedNow()
+	if !subState.IsOfflineEvent(past, cfg) {
 		t.Error("expected timestamp 10m ago to be treated as offline")
 	}
-	if subState.isOfflineEvent(time.Now(), cfg) {
+	if subState.IsOfflineEvent(time.Now(), cfg) {
 		t.Error("expected current timestamp not to be treated as offline")
 	}
 }
@@ -56,18 +57,18 @@ func TestSubBotManagerConfigAndLimits(t *testing.T) {
 		MaxSubBots:     2,
 	}
 
-	mgr := NewSubBotManager(mainCfg, nil, nil)
+	mgr := bot.NewSubBotManager(mainCfg, nil, nil)
 	if mgr.MaxSubBots() != 2 {
 		t.Fatalf("MaxSubBots = %d, want 2", mgr.MaxSubBots())
 	}
 
-	if err := os.MkdirAll(mgr.baseDir, 0700); err != nil {
+	if err := os.MkdirAll(mgr.BaseDir(), 0700); err != nil {
 		t.Fatalf("mkdir failed: %v", err)
 	}
 
-	subCfg := mgr.buildSubConfig("6281234567890")
-	wantDB := filepath.Join(mgr.baseDir, "6281234567890", "data.db")
-	wantCfg := filepath.Join(mgr.baseDir, "6281234567890", "config.json")
+	subCfg := mgr.BuildSubConfig("6281234567890")
+	wantDB := filepath.Join(mgr.BaseDir(), "6281234567890", "data.db")
+	wantCfg := filepath.Join(mgr.BaseDir(), "6281234567890", "config.json")
 	if subCfg.DBPath != wantDB {
 		t.Errorf("subCfg.DBPath = %q, want %q", subCfg.DBPath, wantDB)
 	}
@@ -94,10 +95,8 @@ func TestSubBotManagerConfigAndLimits(t *testing.T) {
 		t.Error("expected error for invalid short phone number")
 	}
 
-	mgr.mu.Lock()
-	mgr.bots["6282222222222"] = &subBotInstance{phone: "6282222222222", cfg: subCfg, startedAt: time.Now()}
-	mgr.bots["6281111111111"] = &subBotInstance{phone: "6281111111111", cfg: subCfg, startedAt: time.Now()}
-	mgr.mu.Unlock()
+	mgr.RegisterBot("6282222222222", subCfg)
+	mgr.RegisterBot("6281111111111", subCfg)
 
 	list := mgr.List()
 	if len(list) != 2 || list[0].Phone != "6281111111111" || list[1].Phone != "6282222222222" {

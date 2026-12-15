@@ -1,13 +1,14 @@
-package command
+package command_test
 
 import (
 	"fmt"
+	"gowa/internal/command"
 	"sync"
 	"testing"
 )
 
 func TestSentCache(t *testing.T) {
-	sc := NewSentCache()
+	sc := command.NewSentCache()
 	defer sc.Stop()
 
 	if sc.Has("") {
@@ -45,32 +46,32 @@ func TestSentCache(t *testing.T) {
 }
 
 func TestRegistry(t *testing.T) {
-	cmd := &Command{
+	cmd := &command.Command{
 		Name:  "testcmd",
 		Cmd:   "TestCmd",
 		Categ: "TestCat",
 		Desc:  "Command untuk pengujian",
 		Alias: []string{"tc", "TestAlias"},
-		Execute: func(ctx *Context) error {
+		Execute: func(ctx *command.Context) error {
 			return nil
 		},
 	}
 
-	Register(cmd)
+	command.Register(cmd)
 
 	for _, trigger := range []string{"testcmd", "TESTCMD", "tc", "testalias"} {
-		found, ok := Find(trigger)
+		found, ok := command.Find(trigger)
 		if !ok || found == nil || found.Name != "testcmd" {
 			t.Errorf("Find(%q) failed: ok=%v, found=%v", trigger, ok, found)
 		}
 	}
 
-	byCat := GetByCategory("testcat")
+	byCat := command.GetByCategory("testcat")
 	if len(byCat) == 0 {
 		t.Error("expected at least 1 command in category testcat")
 	}
 
-	cats := GetCategories()
+	cats := command.GetCategories()
 	foundCat := false
 	for _, c := range cats {
 		if c == "testcat" {

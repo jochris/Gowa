@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 )
 
 func init() {
@@ -27,18 +28,24 @@ func handleMode(ctx *command.Context) error {
 
 	if trigger == "self" || (len(ctx.Args) > 0 && strings.EqualFold(ctx.Args[0], "self")) {
 		ctx.Config.SetIsPublic(false)
-		_ = ctx.Config.Save()
+		if err := ctx.Config.Save(); err != nil {
+			util.Warn("Config", "Gagal menyimpan config mode: %v", err)
+		}
 		return ctx.Reply("*Mode:* `self`")
 	}
 
 	if trigger == "public" || (len(ctx.Args) > 0 && strings.EqualFold(ctx.Args[0], "public")) {
 		ctx.Config.SetIsPublic(true)
-		_ = ctx.Config.Save()
+		if err := ctx.Config.Save(); err != nil {
+			util.Warn("Config", "Gagal menyimpan config mode: %v", err)
+		}
 		return ctx.Reply("*Mode:* `public`")
 	}
 
 	isPublic := ctx.Config.ToggleIsPublic()
-	_ = ctx.Config.Save()
+	if err := ctx.Config.Save(); err != nil {
+		util.Warn("Config", "Gagal menyimpan config mode: %v", err)
+	}
 	status := "self"
 	if isPublic {
 		status = "public"

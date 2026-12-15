@@ -49,7 +49,7 @@ func handleGetPP(ctx *command.Context) error {
 		}
 
 		if targetJID.IsEmpty() {
-			num := cleanNumber(ctx.RawArgs)
+			num := CleanNumber(ctx.RawArgs)
 			if len(num) >= 9 {
 				chkCtx, chkCancel := context.WithTimeout(c, 15*time.Second)
 				defer chkCancel()
@@ -177,7 +177,7 @@ func handleGetPP(ctx *command.Context) error {
 	return ctx.ReplyImage(imgData, "image/jpeg", caption, mentionJID)
 }
 
-func cleanNumber(input string) string {
+func CleanNumber(input string) string {
 	var sb strings.Builder
 	for _, r := range input {
 		if r >= '0' && r <= '9' {

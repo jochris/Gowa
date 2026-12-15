@@ -1,6 +1,9 @@
-package general
+package general_test
 
-import "testing"
+import (
+	"gowa/cmd/general"
+	"testing"
+)
 
 func TestFindURLInText(t *testing.T) {
 	tests := []struct {
@@ -13,7 +16,7 @@ func TestFindURLInText(t *testing.T) {
 		{"tidak ada url di sini", ""},
 	}
 	for _, tc := range tests {
-		if got := findURLInText(tc.in); got != tc.want {
+		if got := general.FindURLInText(tc.in); got != tc.want {
 			t.Errorf("findURLInText(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -30,7 +33,7 @@ func TestExtractHost(t *testing.T) {
 		{"   ", ""},
 	}
 	for _, tc := range tests {
-		if got := extractHost(tc.in); got != tc.want {
+		if got := general.ExtractHost(tc.in); got != tc.want {
 			t.Errorf("extractHost(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -46,29 +49,29 @@ func TestCleanNumber(t *testing.T) {
 		{"+62 812 3456 7890", "6281234567890"},
 	}
 	for _, tc := range tests {
-		if got := cleanNumber(tc.in); got != tc.want {
+		if got := general.CleanNumber(tc.in); got != tc.want {
 			t.Errorf("cleanNumber(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
 
 func TestIsTextContent(t *testing.T) {
-	if !isTextContent("application/json", []byte(`{"ok":true}`)) {
+	if !general.IsTextContent("application/json", []byte(`{"ok":true}`)) {
 		t.Error("expected JSON to be detected as text")
 	}
-	if !isTextContent("text/plain", []byte("hello")) {
+	if !general.IsTextContent("text/plain", []byte("hello")) {
 		t.Error("expected text/plain to be detected as text")
 	}
-	if isTextContent("application/octet-stream", []byte{0x89, 0x50, 0x4E, 0x47, 0x00, 0x01}) {
+	if general.IsTextContent("application/octet-stream", []byte{0x89, 0x50, 0x4E, 0x47, 0x00, 0x01}) {
 		t.Error("expected binary with NUL byte not to be detected as text")
 	}
 }
 
 func TestCountryFlag(t *testing.T) {
-	if got := countryFlag("ID"); got != "🇮🇩" {
+	if got := general.CountryFlag("ID"); got != "🇮🇩" {
 		t.Errorf("countryFlag(ID) = %q, want 🇮🇩", got)
 	}
-	if got := countryFlag("invalid"); got != "🌐" {
+	if got := general.CountryFlag("invalid"); got != "🌐" {
 		t.Errorf("countryFlag(invalid) = %q, want 🌐", got)
 	}
 }

@@ -1,0 +1,25 @@
+[Unit]
+Description=Gowa WhatsApp bot
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hatch/workspace/projects/Gowa
+ExecStart=/home/hatch/workspace/projects/Gowa/gowa
+Restart=always
+RestartSec=5s
+TimeoutStopSec=20s
+KillMode=control-group
+Environment=TZ=Asia/Jakarta
+Environment=HOME=/home/hatch
+Environment=HTTP_PROXY=http://hatch-egress-proxy:3128 HTTPS_PROXY=http://hatch-egress-proxy:3128
+Environment=http_proxy=http://hatch-egress-proxy:3128 https_proxy=http://hatch-egress-proxy:3128
+Environment="NO_PROXY=localhost,127.0.0.1,::1,[::1],198.19.0.1,198.19.0.2,fd8b:4f84:7d32:99::1,[fd8b:4f84:7d32:99::1],fd8b:4f84:7d32:99::2,[fd8b:4f84:7d32:99::2]" "no_proxy=localhost,127.0.0.1,::1,[::1],198.19.0.1,198.19.0.2,fd8b:4f84:7d32:99::1,[fd8b:4f84:7d32:99::1],fd8b:4f84:7d32:99::2,[fd8b:4f84:7d32:99::2]"
+Environment=SSL_CERT_FILE=/run/hatch/egress-tls/ca-bundle.pem
+StandardOutput=append:/home/hatch/workspace/projects/Gowa/gowa.log
+StandardError=append:/home/hatch/workspace/projects/Gowa/gowa.log
+
+[Install]
+WantedBy=default.target

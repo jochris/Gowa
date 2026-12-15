@@ -1,7 +1,8 @@
-package util
+package util_test
 
 import (
 	"errors"
+	"gowa/internal/util"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,13 +41,13 @@ func TestIsRestrictedIP(t *testing.T) {
 		if ip == nil {
 			t.Fatalf("failed to parse IP %q", tc.ip)
 		}
-		got := IsRestrictedIP(ip)
+		got := util.IsRestrictedIP(ip)
 		if got != tc.restricted {
 			t.Errorf("IsRestrictedIP(%q) = %v, want %v", tc.ip, got, tc.restricted)
 		}
 	}
 
-	if !IsRestrictedIP(nil) {
+	if !util.IsRestrictedIP(nil) {
 		t.Error("IsRestrictedIP(nil) = false, want true")
 	}
 }
@@ -68,7 +69,7 @@ func TestValidatePublicURL(t *testing.T) {
 	}
 
 	for _, raw := range invalid {
-		if _, err := ValidatePublicURL(raw); err == nil {
+		if _, err := util.ValidatePublicURL(raw); err == nil {
 			t.Errorf("ValidatePublicURL(%q) = nil error, want error", raw)
 		}
 	}
@@ -79,7 +80,7 @@ func TestValidatePublicURL(t *testing.T) {
 		"https://api.ipify.org?format=json",
 	}
 	for _, raw := range valid {
-		if _, err := ValidatePublicURL(raw); err != nil {
+		if _, err := util.ValidatePublicURL(raw); err != nil {
 			t.Errorf("ValidatePublicURL(%q) unexpected error: %v", raw, err)
 		}
 	}
@@ -91,13 +92,13 @@ func TestSafeHTTPClientBlocksLoopback(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	client := SafeHTTPClient(5 * time.Second)
+	client := util.SafeHTTPClient(5 * time.Second)
 	resp, err := client.Get(ts.URL)
 	if err == nil {
 		resp.Body.Close()
 		t.Fatal("expected SafeHTTPClient to block loopback httptest server, got nil error")
 	}
-	if !errors.Is(err, ErrRestrictedURL) {
+	if !errors.Is(err, util.ErrRestrictedURL) {
 		t.Errorf("expected ErrRestrictedURL, got: %v", err)
 	}
 }
@@ -116,16 +117,16 @@ func TestFormatBytes(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		if got := FormatBytes(tc.in); got != tc.want {
+		if got := util.FormatBytes(tc.in); got != tc.want {
 			t.Errorf("FormatBytes(%d) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
 
 func TestLoggerConcurrentLevelAccess(t *testing.T) {
-	defer SetLogLevel("INFO")
+	defer util.SetLogLevel("INFO")
 
-	logger := NewLogger("Test")
+	logger := util.NewLogger("Test")
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
@@ -133,7 +134,7 @@ func TestLoggerConcurrentLevelAccess(t *testing.T) {
 			defer wg.Done()
 			levels := []string{"ERROR", "WARN", "INFO", "ERROR"}
 			for j := 0; j < 20; j++ {
-				SetLogLevel(levels[(id+j)%len(levels)])
+				util.SetLogLevel(levels[(id+j)%len(levels)])
 				logger.Debugf("debug %d", j)
 			}
 		}(i)

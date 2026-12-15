@@ -113,6 +113,17 @@ func Error(tag, format string, args ...any) {
 	fmt.Printf("%s[%s]%s %s❌ [%s]%s %s\n", colorGray, formatTime(), colorReset, colorRed, tag, colorReset, msg)
 }
 
+// WarnErr logs err as a warning when it is non-nil and reports whether it did.
+// Use it for best-effort cleanup/send paths whose failure must not fail the
+// caller, but also must not disappear silently.
+func WarnErr(tag, action string, err error) bool {
+	if err == nil {
+		return false
+	}
+	Warn(tag, "%s: %v", action, err)
+	return true
+}
+
 func Command(cmd, sender, chat string, isGroup bool) {
 	mu.Lock()
 	defer mu.Unlock()

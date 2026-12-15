@@ -41,7 +41,7 @@ func InitDatabase(ctx context.Context, dbPath string, logLevel string) (*sqlstor
 
 	container := sqlstore.NewWithDB(db, "sqlite", dbLog)
 	if err := container.Upgrade(ctx); err != nil {
-		_ = db.Close()
+		util.WarnErr("Database", "Gagal menutup database", db.Close())
 		return nil, fmt.Errorf("gagal menginisialisasi skema sqlstore: %w", err)
 	}
 

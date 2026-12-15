@@ -25,27 +25,54 @@ type Command struct {
 }
 
 type Context struct {
-	Ctx       context.Context
-	Client    *whatsmeow.Client
-	Event     *events.Message
-	Sender    types.JID
-	SenderPN  types.JID
-	Chat      types.JID
-	IsGroup   bool
-	IsFromMe  bool
-	IsOwner   bool
-	IsSubBot  bool
-	SubBotID  string
-	Command   string
-	Args      []string
-	RawArgs   string
-	BotPrefix string
-	Config    *storage.Config
-	SentCache *SentCache
-	SubBots   SubBotManager
+	Ctx          context.Context
+	Client       *whatsmeow.Client
+	Event        *events.Message
+	Sender       types.JID
+	SenderPN     types.JID
+	Chat         types.JID
+	IsGroup      bool
+	IsFromMe     bool
+	IsOwner      bool
+	IsSubBot     bool
+	SubBotID     string
+	Command      string
+	Args         []string
+	RawArgs      string
+	OriginalText string
+	TriggerKind  string
+	BotPrefix    string
+	Config       *storage.Config
+	SentCache    *SentCache
+	SubBots      SubBotManager
+	// LastStickerMessage is the most recent sticker seen in this chat.
+	LastStickerMessage *waProto.Message
 }
 
 func (c *Context) sendInternal(target types.JID, msg *waProto.Message) error {
+	_, err := c.sendInternalWithID(target, msg)
+	return err
+}
+
+func (c *Context) sendInternalExtra(target types.JID, msg *waProto.Message, extra whatsmeow.SendRequestExtra) error {
+	ctx := c.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	resp, err := c.Client.SendMessage(sendCtx, target.ToNonAD(), msg, extra)
+	if err != nil {
+		util.Error("Send", "Gagal mengirim pesan ke %s: %v", target.ToNonAD(), err)
+		return err
+	}
+	if c.SentCache != nil && resp.ID != "" {
+		c.SentCache.Add(string(resp.ID))
+	}
+	return nil
+}
+
+func (c *Context) sendInternalWithID(target types.JID, msg *waProto.Message) (types.MessageID, error) {
 	ctx := c.Ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -76,8 +103,10 @@ func (c *Context) sendInternal(target types.JID, msg *waProto.Message) error {
 				dt.Resp.Round(time.Millisecond),
 			)
 		}
+		return resp.ID, nil
 	}
-	return err
+	util.Error("Send", "Gagal mengirim pesan ke %s: %v", target.ToNonAD(), err)
+	return "", err
 }
 
 func (c *Context) Reply(text string) error {
@@ -99,6 +128,36 @@ func (c *Context) Reply(text string) error {
 	}
 
 	return c.sendInternal(c.Chat, msg)
+}
+
+func (c *Context) ReplyWithID(text string) (types.MessageID, error) {
+	var participant *string
+	if c.IsGroup {
+		p := c.Event.Info.Sender.ToNonAD().String()
+		participant = proto.String(p)
+	}
+
+	msg := &waProto.Message{
+		ExtendedTextMessage: &waProto.ExtendedTextMessage{
+			Text: proto.String(text),
+			ContextInfo: &waProto.ContextInfo{
+				StanzaID:      proto.String(c.Event.Info.ID),
+				Participant:   participant,
+				QuotedMessage: c.Event.Message,
+			},
+		},
+	}
+
+	return c.sendInternalWithID(c.Chat, msg)
+}
+
+func (c *Context) EditMessage(messageID types.MessageID, text string) error {
+	edit := c.Client.BuildEdit(c.Chat.ToNonAD(), messageID, &waProto.Message{
+		ExtendedTextMessage: &waProto.ExtendedTextMessage{
+			Text: proto.String(text),
+		},
+	})
+	return c.sendInternal(c.Chat, edit)
 }
 
 func (c *Context) ReplyWithMentions(text string, mentions ...string) error {
@@ -179,7 +238,7 @@ func (c *Context) Typing() {
 	go func() {
 		typeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		_ = c.Client.SendChatPresence(typeCtx, c.Chat.ToNonAD(), types.ChatPresenceComposing, types.ChatPresenceMediaText)
+		util.WarnErr("Presence", "Gagal mengirim status mengetik", c.Client.SendChatPresence(typeCtx, c.Chat.ToNonAD(), types.ChatPresenceComposing, types.ChatPresenceMediaText))
 	}()
 }
 

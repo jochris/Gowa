@@ -1,7 +1,8 @@
-package bilibili
+package bilibili_test
 
 import (
 	"context"
+	"gowa/scrape/bilibili"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,7 +20,7 @@ func TestParseBilibiliURL(t *testing.T) {
 		{"not-a-url", "", ""},
 	}
 	for _, tc := range tests {
-		s, e := ParseBilibiliURL(tc.in)
+		s, e := bilibili.ParseBilibiliURL(tc.in)
 		if s != tc.wantSeason || e != tc.wantEp {
 			t.Errorf("ParseBilibiliURL(%q) = (%q, %q), want (%q, %q)", tc.in, s, e, tc.wantSeason, tc.wantEp)
 		}
@@ -57,7 +58,7 @@ func TestClientMockEndpoints(t *testing.T) {
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 
-	client, err := NewClient(WithBaseURLs(ts.URL, ts.URL), WithHTTPClient(ts.Client()))
+	client, err := bilibili.NewClient(bilibili.WithBaseURLs(ts.URL, ts.URL), bilibili.WithHTTPClient(ts.Client()))
 	if err != nil {
 		t.Fatalf("NewClient failed: %v", err)
 	}

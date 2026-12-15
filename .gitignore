@@ -19,8 +19,10 @@ config.json.tmp
 
 # Log files
 *.log
+gowa.pid
 
 # OS & Editor
 .DS_Store
 .idea/
 .vscode/
+

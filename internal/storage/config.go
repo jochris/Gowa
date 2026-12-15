@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,7 @@ type Config struct {
 	AntiCall       bool     `json:"anti_call"`
 	DeleteReaction string   `json:"delete_reaction"`
 	MaxSubBots     int      `json:"max_subbots,omitempty"`
+	TrustedGroups  []string `json:"trusted_groups,omitempty"`
 	FilePath       string   `json:"-"`
 }
 
@@ -147,7 +149,9 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			cfg.Validate()
-			_ = cfg.Save()
+			if err := cfg.Save(); err != nil {
+				log.Printf("config: gagal menyimpan config: %v", err)
+			}
 			return &cfg, nil
 		}
 		return nil, fmt.Errorf("gagal membuka berkas konfigurasi: %w", err)
@@ -162,12 +166,6 @@ func LoadConfig(path string) (*Config, error) {
 	cfg.FilePath = path
 	cfg.Validate()
 	return &cfg, nil
-}
-
-func SaveConfig(path string, cfg *Config) error {
-	cfg.mu.Lock()
-	defer cfg.mu.Unlock()
-	return saveConfigLocked(path, cfg)
 }
 
 func saveConfigLocked(path string, cfg *Config) error {
@@ -189,9 +187,54 @@ func saveConfigLocked(path string, cfg *Config) error {
 	}
 
 	if err := os.Rename(tmpFile, path); err != nil {
-		_ = os.Remove(tmpFile)
+		if rmErr := os.Remove(tmpFile); rmErr != nil {
+			log.Printf("config: gagal menghapus file sementara %s: %v", tmpFile, rmErr)
+		}
 		return fmt.Errorf("gagal mengganti berkas konfigurasi secara atomik: %w", err)
 	}
 
 	return nil
+}
+
+// IsTrustedGroup reports whether a group JID is trusted by the owner.
+// Trusted groups keep responding to commands even in self mode.
+func (c *Config) IsTrustedGroup(chatJID string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, g := range c.TrustedGroups {
+		if g == chatJID {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Config) AddTrustedGroup(chatJID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, g := range c.TrustedGroups {
+		if g == chatJID {
+			return false
+		}
+	}
+	c.TrustedGroups = append(c.TrustedGroups, chatJID)
+	return true
+}
+
+func (c *Config) RemoveTrustedGroup(chatJID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, g := range c.TrustedGroups {
+		if g == chatJID {
+			c.TrustedGroups = append(c.TrustedGroups[:i], c.TrustedGroups[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Config) ListTrustedGroups() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return append([]string(nil), c.TrustedGroups...)
 }

@@ -5,9 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
+	waProto "go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
+	"gowa/internal/command"
+	"gowa/internal/util"
 	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,15 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"gowa/internal/command"
-	"gowa/internal/util"
-
-	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/appstate"
-	waProto "go.mau.fi/whatsmeow/proto/waE2E"
-	"go.mau.fi/whatsmeow/types"
-	"google.golang.org/protobuf/proto"
 )
 
 const maxSWMediaBytes = 100 * 1024 * 1024
@@ -154,12 +150,12 @@ func detectSWMediaKind(msg *waProto.Message) string {
 		return "audio"
 	}
 	if doc := msg.GetDocumentMessage(); doc != nil {
-		return classifyDocMedia(doc.GetMimetype(), doc.GetFileName())
+		return ClassifyDocMedia(doc.GetMimetype(), doc.GetFileName())
 	}
 	return ""
 }
 
-func classifyDocMedia(mimeType, fileName string) string {
+func ClassifyDocMedia(mimeType, fileName string) string {
 	mt := strings.ToLower(strings.TrimSpace(mimeType))
 	if idx := strings.Index(mt, ";"); idx != -1 {
 		mt = strings.TrimSpace(mt[:idx])
@@ -278,7 +274,7 @@ func ensureStatusRecipients(baseCtx context.Context, client *whatsmeow.Client) (
 	count := countNamedContacts()
 	if count == 0 {
 		syncCtx, syncCancel := context.WithTimeout(baseCtx, 20*time.Second)
-		_ = client.FetchAppState(syncCtx, appstate.WAPatchCriticalUnblockLow, false, false)
+		util.WarnErr("SW", "Gagal sinkronisasi kontak untuk status", client.FetchAppState(syncCtx, appstate.WAPatchCriticalUnblockLow, false, false))
 		syncCancel()
 		count = countNamedContacts()
 	}
@@ -574,7 +570,8 @@ func generateImageThumb(baseCtx context.Context, inputData []byte) []byte {
 	if err := cmd.Run(); err != nil {
 		return nil
 	}
-	b, _ := os.ReadFile(outPath)
+	b, err := os.ReadFile(outPath)
+	util.WarnErr("SW", "Gagal membaca thumbnail status", err)
 	return b
 }
 
@@ -691,7 +688,8 @@ func generateVideoThumb(baseCtx context.Context, videoPath string) []byte {
 			return nil
 		}
 	}
-	b, _ := os.ReadFile(thumbPath)
+	b, err := os.ReadFile(thumbPath)
+	util.WarnErr("SW", "Gagal membaca thumbnail video status", err)
 	return b
 }
 

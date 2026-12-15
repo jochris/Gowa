@@ -3,18 +3,16 @@ package general
 import (
 	"context"
 	"fmt"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
+	"gowa/internal/command"
+	"gowa/internal/util"
 	"io"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	"gowa/internal/command"
-	"gowa/internal/util"
-
-	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/types"
 )
 
 func init() {
@@ -28,66 +26,93 @@ func init() {
 	})
 }
 
+type stalkSession struct {
+	ctx *command.Context
+	c   context.Context
+
+	targetJID      types.JID
+	targetPN       types.JID
+	targetLID      types.JID
+	targetPushName string
+	queryJID       types.JID
+
+	userInfo    *types.UserInfo
+	bizProfile  *types.BusinessProfile
+	groupInfo   *types.GroupInfo
+	picInfo     *types.ProfilePictureInfo
+	contactInfo types.ContactInfo
+	commonGID   types.JID
+
+	inGroup      bool
+	isSuperAdmin bool
+	isAdmin      bool
+	groupName    string
+	targetNumber string
+	devices      []types.JID
+	imgData      []byte
+}
+
 func handleStalk(ctx *command.Context) error {
 	ctx.Typing()
-
 	c := ctx.Ctx
 	if c == nil {
 		c = context.Background()
 	}
+	s := &stalkSession{ctx: ctx, c: c}
+	if err := s.resolveTarget(); err != nil {
+		return err
+	}
+	s.fetchProfile()
+	return s.formatAndSend()
+}
 
-	var (
-		targetJID      types.JID
-		targetPN       types.JID
-		targetLID      types.JID
-		targetPushName string
-	)
+func (s *stalkSession) resolveTarget() error {
 
-	ci := ctx.GetContextInfo()
+	ci := s.ctx.GetContextInfo()
 
-	if len(ctx.Args) > 0 {
+	if len(s.ctx.Args) > 0 {
 		if ci != nil && len(ci.GetMentionedJID()) > 0 {
 			for _, m := range ci.GetMentionedJID() {
 				if parsed, err := types.ParseJID(m); err == nil && !parsed.IsEmpty() {
-					targetJID = parsed.ToNonAD()
+					s.targetJID = parsed.ToNonAD()
 					break
 				}
 			}
 		}
 
-		if targetJID.IsEmpty() {
-			raw := strings.TrimSpace(ctx.RawArgs)
+		if s.targetJID.IsEmpty() {
+			raw := strings.TrimSpace(s.ctx.RawArgs)
 			if strings.Contains(raw, "@lid") {
 				if parsed, err := types.ParseJID(raw); err == nil && !parsed.IsEmpty() {
-					targetJID = parsed.ToNonAD()
-					targetLID = targetJID
+					s.targetJID = parsed.ToNonAD()
+					s.targetLID = s.targetJID
 				}
 			} else if strings.Contains(raw, "@s.whatsapp.net") {
 				if parsed, err := types.ParseJID(raw); err == nil && !parsed.IsEmpty() {
-					targetJID = parsed.ToNonAD()
-					targetPN = targetJID
+					s.targetJID = parsed.ToNonAD()
+					s.targetPN = s.targetJID
 				}
 			} else {
-				num := cleanNumber(raw)
+				num := CleanNumber(raw)
 				if len(num) >= 8 {
-					chkCtx, chkCancel := context.WithTimeout(c, 15*time.Second)
+					chkCtx, chkCancel := context.WithTimeout(s.c, 15*time.Second)
 					defer chkCancel()
 
-					resp, err := ctx.Client.IsOnWhatsApp(chkCtx, []string{"+" + num})
+					resp, err := s.ctx.Client.IsOnWhatsApp(chkCtx, []string{"+" + num})
 					if err != nil {
-						return ctx.Reply("❌ Gagal memeriksa nomor di WhatsApp: " + err.Error())
+						return s.ctx.Reply("❌ Gagal memeriksa nomor di WhatsApp: " + err.Error())
 					}
 					if len(resp) == 0 || !resp[0].IsIn {
-						return ctx.Reply(fmt.Sprintf("❌ Nomor +%s tidak terdaftar di WhatsApp.", num))
+						return s.ctx.Reply(fmt.Sprintf("❌ Nomor +%s tidak terdaftar di WhatsApp.", num))
 					}
 					if !resp[0].JID.IsEmpty() {
-						targetPN = resp[0].JID.ToNonAD()
+						s.targetPN = resp[0].JID.ToNonAD()
 					} else {
-						targetPN = types.NewJID(num, types.DefaultUserServer)
+						s.targetPN = types.NewJID(num, types.DefaultUserServer)
 					}
-					targetJID = targetPN
+					s.targetJID = s.targetPN
 				} else {
-					return ctx.Reply(fmt.Sprintf("❌ Format nomor tidak valid.\n\n*Cara Penggunaan:*\n- Reply pesan target: `%sstalk`\n- Tag pengguna: `%sstalk @user`\n- Masukkan nomor: `%sstalk 628xxxxxxxx`\n- Profil sendiri: `%sstalk`", ctx.BotPrefix, ctx.BotPrefix, ctx.BotPrefix, ctx.BotPrefix))
+					return s.ctx.Reply(fmt.Sprintf("❌ Format nomor tidak valid.\n\n*Cara Penggunaan:*\n- Reply pesan target: `%sstalk`\n- Tag pengguna: `%sstalk @user`\n- Masukkan nomor: `%sstalk 628xxxxxxxx`\n- Profil sendiri: `%sstalk`", s.ctx.BotPrefix, s.ctx.BotPrefix, s.ctx.BotPrefix, s.ctx.BotPrefix))
 				}
 			}
 		}
@@ -95,73 +120,68 @@ func handleStalk(ctx *command.Context) error {
 		pStr := ci.GetParticipant()
 		if pStr != "" {
 			if parsed, err := types.ParseJID(pStr); err == nil && !parsed.IsEmpty() {
-				targetJID = parsed.ToNonAD()
+				s.targetJID = parsed.ToNonAD()
 			}
-		} else if !ctx.IsGroup {
-			targetJID = ctx.Chat.ToNonAD()
+		} else if !s.ctx.IsGroup {
+			s.targetJID = s.ctx.Chat.ToNonAD()
 		}
 	}
 
-	if targetJID.IsEmpty() {
-		targetJID = ctx.Sender.ToNonAD()
-		if !ctx.SenderPN.IsEmpty() {
-			targetPN = ctx.SenderPN.ToNonAD()
+	if s.targetJID.IsEmpty() {
+		s.targetJID = s.ctx.Sender.ToNonAD()
+		if !s.ctx.SenderPN.IsEmpty() {
+			s.targetPN = s.ctx.SenderPN.ToNonAD()
 		}
-		targetPushName = ctx.Event.Info.PushName
+		s.targetPushName = s.ctx.Event.Info.PushName
 	}
 
-	if targetJID.Server == types.HiddenUserServer {
-		targetLID = targetJID
-		if targetPN.IsEmpty() {
-			if pn, err := ctx.ResolvePN(targetLID); err == nil && !pn.IsEmpty() {
-				targetPN = pn.ToNonAD()
-			}
-		}
-	} else if targetJID.Server == types.DefaultUserServer {
-		targetPN = targetJID
-		if targetLID.IsEmpty() {
-			if lid, err := ctx.ResolveLID(targetPN); err == nil && !lid.IsEmpty() {
-				targetLID = lid.ToNonAD()
+	if s.targetJID.Server == types.HiddenUserServer {
+		s.targetLID = s.targetJID
+		if s.targetPN.IsEmpty() {
+			if pn, err := s.ctx.ResolvePN(s.targetLID); err == nil && !pn.IsEmpty() {
+				s.targetPN = pn.ToNonAD()
 			}
 		}
+	} else if s.targetJID.Server == types.DefaultUserServer {
+		s.targetPN = s.targetJID
+		if s.targetLID.IsEmpty() {
+			if lid, err := s.ctx.ResolveLID(s.targetPN); err == nil && !lid.IsEmpty() {
+				s.targetLID = lid.ToNonAD()
+			}
+		}
 	}
 
-	queryJID := targetJID
-	if !targetPN.IsEmpty() {
-		queryJID = targetPN
+	s.queryJID = s.targetJID
+	if !s.targetPN.IsEmpty() {
+		s.queryJID = s.targetPN
 	}
 
-	var (
-		wg          sync.WaitGroup
-		userInfo    *types.UserInfo
-		bizProfile  *types.BusinessProfile
-		groupInfo   *types.GroupInfo
-		picInfo     *types.ProfilePictureInfo
-		contactInfo types.ContactInfo
-	)
+	return nil
+}
 
-	var commonGID types.JID
-	if ctx.IsGroup {
-		commonGID = ctx.Chat.ToNonAD()
+func (s *stalkSession) fetchProfile() {
+	var wg sync.WaitGroup
+	if s.ctx.IsGroup {
+		s.commonGID = s.ctx.Chat.ToNonAD()
 	}
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		qCtx, qCancel := context.WithTimeout(c, 15*time.Second)
+		qCtx, qCancel := context.WithTimeout(s.c, 15*time.Second)
 		defer qCancel()
 
-		infoMap, err := ctx.Client.GetUserInfo(qCtx, []types.JID{queryJID})
+		infoMap, err := s.ctx.Client.GetUserInfo(qCtx, []types.JID{s.queryJID})
 		if err == nil && infoMap != nil {
-			if u, ok := infoMap[queryJID]; ok {
-				userInfo = &u
-			} else if !targetPN.IsEmpty() {
-				if u, ok := infoMap[targetPN]; ok {
-					userInfo = &u
+			if u, ok := infoMap[s.queryJID]; ok {
+				s.userInfo = &u
+			} else if !s.targetPN.IsEmpty() {
+				if u, ok := infoMap[s.targetPN]; ok {
+					s.userInfo = &u
 				}
-			} else if !targetLID.IsEmpty() {
-				if u, ok := infoMap[targetLID]; ok {
-					userInfo = &u
+			} else if !s.targetLID.IsEmpty() {
+				if u, ok := infoMap[s.targetLID]; ok {
+					s.userInfo = &u
 				}
 			}
 		}
@@ -170,15 +190,15 @@ func handleStalk(ctx *command.Context) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		bCtx, bCancel := context.WithTimeout(c, 10*time.Second)
+		bCtx, bCancel := context.WithTimeout(s.c, 10*time.Second)
 		defer bCancel()
 
-		biz, err := ctx.Client.GetBusinessProfile(bCtx, queryJID)
+		biz, err := s.ctx.Client.GetBusinessProfile(bCtx, s.queryJID)
 		if err == nil && biz != nil {
-			bizProfile = biz
-		} else if !targetPN.IsEmpty() && targetPN != queryJID {
-			if biz, err := ctx.Client.GetBusinessProfile(bCtx, targetPN); err == nil && biz != nil {
-				bizProfile = biz
+			s.bizProfile = biz
+		} else if !s.targetPN.IsEmpty() && s.targetPN != s.queryJID {
+			if biz, err := s.ctx.Client.GetBusinessProfile(bCtx, s.targetPN); err == nil && biz != nil {
+				s.bizProfile = biz
 			}
 		}
 	}()
@@ -186,20 +206,20 @@ func handleStalk(ctx *command.Context) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		reqCtx, reqCancel := context.WithTimeout(c, 15*time.Second)
+		reqCtx, reqCancel := context.WithTimeout(s.c, 15*time.Second)
 		defer reqCancel()
 
 		fetchPic := func(jid types.JID) *types.ProfilePictureInfo {
-			info, err := ctx.Client.GetProfilePictureInfo(reqCtx, jid, &whatsmeow.GetProfilePictureParams{
+			info, err := s.ctx.Client.GetProfilePictureInfo(reqCtx, jid, &whatsmeow.GetProfilePictureParams{
 				Preview:   false,
-				CommonGID: commonGID,
+				CommonGID: s.commonGID,
 			})
 			if err == nil && info != nil && info.URL != "" {
 				return info
 			}
-			info, err = ctx.Client.GetProfilePictureInfo(reqCtx, jid, &whatsmeow.GetProfilePictureParams{
+			info, err = s.ctx.Client.GetProfilePictureInfo(reqCtx, jid, &whatsmeow.GetProfilePictureParams{
 				Preview:   true,
-				CommonGID: commonGID,
+				CommonGID: s.commonGID,
 			})
 			if err == nil && info != nil && info.URL != "" {
 				return info
@@ -207,26 +227,26 @@ func handleStalk(ctx *command.Context) error {
 			return nil
 		}
 
-		pic := fetchPic(queryJID)
-		if pic == nil && !targetPN.IsEmpty() && targetPN != queryJID {
-			pic = fetchPic(targetPN)
+		pic := fetchPic(s.queryJID)
+		if pic == nil && !s.targetPN.IsEmpty() && s.targetPN != s.queryJID {
+			pic = fetchPic(s.targetPN)
 		}
-		if pic == nil && !targetLID.IsEmpty() && targetLID != queryJID {
-			pic = fetchPic(targetLID)
+		if pic == nil && !s.targetLID.IsEmpty() && s.targetLID != s.queryJID {
+			pic = fetchPic(s.targetLID)
 		}
-		picInfo = pic
+		s.picInfo = pic
 	}()
 
-	if ctx.IsGroup {
+	if s.ctx.IsGroup {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			gCtx, gCancel := context.WithTimeout(c, 10*time.Second)
+			gCtx, gCancel := context.WithTimeout(s.c, 10*time.Second)
 			defer gCancel()
 
-			g, err := ctx.Client.GetGroupInfo(gCtx, ctx.Chat)
+			g, err := s.ctx.Client.GetGroupInfo(gCtx, s.ctx.Chat)
 			if err == nil && g != nil {
-				groupInfo = g
+				s.groupInfo = g
 			}
 		}()
 	}
@@ -234,16 +254,16 @@ func handleStalk(ctx *command.Context) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if ctx.Client.Store != nil && ctx.Client.Store.Contacts != nil {
-			cCtx, cCancel := context.WithTimeout(c, 5*time.Second)
+		if s.ctx.Client.Store != nil && s.ctx.Client.Store.Contacts != nil {
+			cCtx, cCancel := context.WithTimeout(s.c, 5*time.Second)
 			defer cCancel()
 
-			ct, err := ctx.Client.Store.Contacts.GetContact(cCtx, queryJID)
+			ct, err := s.ctx.Client.Store.Contacts.GetContact(cCtx, s.queryJID)
 			if err == nil && ct.Found {
-				contactInfo = ct
-			} else if !targetPN.IsEmpty() {
-				if ct, err := ctx.Client.Store.Contacts.GetContact(cCtx, targetPN); err == nil && ct.Found {
-					contactInfo = ct
+				s.contactInfo = ct
+			} else if !s.targetPN.IsEmpty() {
+				if ct, err := s.ctx.Client.Store.Contacts.GetContact(cCtx, s.targetPN); err == nil && ct.Found {
+					s.contactInfo = ct
 				}
 			}
 		}
@@ -251,126 +271,120 @@ func handleStalk(ctx *command.Context) error {
 
 	wg.Wait()
 
-	if userInfo != nil {
-		if targetLID.IsEmpty() && !userInfo.LID.IsEmpty() {
-			targetLID = userInfo.LID.ToNonAD()
+	if s.userInfo != nil {
+		if s.targetLID.IsEmpty() && !s.userInfo.LID.IsEmpty() {
+			s.targetLID = s.userInfo.LID.ToNonAD()
 		}
 	}
 
-	var (
-		inGroup      bool
-		isSuperAdmin bool
-		isAdmin      bool
-		groupName    string
-	)
-
-	if groupInfo != nil {
-		groupName = groupInfo.GroupName.Name
-		for _, p := range groupInfo.Participants {
+	if s.groupInfo != nil {
+		s.groupName = s.groupInfo.GroupName.Name
+		for _, p := range s.groupInfo.Participants {
 			match := false
-			if !targetPN.IsEmpty() && (p.PhoneNumber == targetPN || p.JID == targetPN) {
+			if !s.targetPN.IsEmpty() && (p.PhoneNumber == s.targetPN || p.JID == s.targetPN) {
 				match = true
-			} else if !targetLID.IsEmpty() && (p.LID == targetLID || p.JID == targetLID) {
+			} else if !s.targetLID.IsEmpty() && (p.LID == s.targetLID || p.JID == s.targetLID) {
 				match = true
-			} else if !targetJID.IsEmpty() && (p.JID == targetJID || p.PhoneNumber == targetJID || p.LID == targetJID) {
+			} else if !s.targetJID.IsEmpty() && (p.JID == s.targetJID || p.PhoneNumber == s.targetJID || p.LID == s.targetJID) {
 				match = true
 			}
 
 			if match {
-				inGroup = true
-				isSuperAdmin = p.IsSuperAdmin
-				isAdmin = p.IsAdmin
-				if targetPN.IsEmpty() && !p.PhoneNumber.IsEmpty() {
-					targetPN = p.PhoneNumber.ToNonAD()
+				s.inGroup = true
+				s.isSuperAdmin = p.IsSuperAdmin
+				s.isAdmin = p.IsAdmin
+				if s.targetPN.IsEmpty() && !p.PhoneNumber.IsEmpty() {
+					s.targetPN = p.PhoneNumber.ToNonAD()
 				}
-				if targetLID.IsEmpty() && !p.LID.IsEmpty() {
-					targetLID = p.LID.ToNonAD()
+				if s.targetLID.IsEmpty() && !p.LID.IsEmpty() {
+					s.targetLID = p.LID.ToNonAD()
 				}
-				if targetPushName == "" && p.DisplayName != "" {
-					targetPushName = p.DisplayName
+				if s.targetPushName == "" && p.DisplayName != "" {
+					s.targetPushName = p.DisplayName
 				}
-				if !targetLID.IsEmpty() && !targetPN.IsEmpty() {
-					go ctx.Client.StoreLIDPNMapping(context.Background(), targetLID, targetPN)
+				if !s.targetLID.IsEmpty() && !s.targetPN.IsEmpty() {
+					go s.ctx.Client.StoreLIDPNMapping(context.Background(), s.targetLID, s.targetPN)
 				}
 				break
 			}
 		}
 	}
 
-	if targetPushName == "" && contactInfo.PushName != "" {
-		targetPushName = contactInfo.PushName
+	if s.targetPushName == "" && s.contactInfo.PushName != "" {
+		s.targetPushName = s.contactInfo.PushName
 	}
-	if targetPushName == "" && userInfo != nil && userInfo.VerifiedName != nil && userInfo.VerifiedName.Details != nil {
-		targetPushName = userInfo.VerifiedName.Details.GetVerifiedName()
-	}
-
-	targetNumber := ""
-	if !targetPN.IsEmpty() {
-		targetNumber = targetPN.User
-	} else if targetJID.Server == types.DefaultUserServer {
-		targetNumber = targetJID.User
+	if s.targetPushName == "" && s.userInfo != nil && s.userInfo.VerifiedName != nil && s.userInfo.VerifiedName.Details != nil {
+		s.targetPushName = s.userInfo.VerifiedName.Details.GetVerifiedName()
 	}
 
-	var devices []types.JID
-	if userInfo != nil && len(userInfo.Devices) > 0 {
-		devices = userInfo.Devices
+	s.targetNumber = ""
+	if !s.targetPN.IsEmpty() {
+		s.targetNumber = s.targetPN.User
+	} else if s.targetJID.Server == types.DefaultUserServer {
+		s.targetNumber = s.targetJID.User
+	}
+
+	if s.userInfo != nil && len(s.userInfo.Devices) > 0 {
+		s.devices = s.userInfo.Devices
 	} else {
-		devCtx, devCancel := context.WithTimeout(c, 5*time.Second)
+		devCtx, devCancel := context.WithTimeout(s.c, 5*time.Second)
 		defer devCancel()
-		if devs, err := ctx.Client.GetUserDevicesContext(devCtx, []types.JID{queryJID}); err == nil {
-			devices = devs
+		if devs, err := s.ctx.Client.GetUserDevicesContext(devCtx, []types.JID{s.queryJID}); err == nil {
+			s.devices = devs
 		}
 	}
 
-	var imgData []byte
-	if picInfo != nil && picInfo.URL != "" {
-		dlCtx, dlCancel := context.WithTimeout(c, 15*time.Second)
+	if s.picInfo != nil && s.picInfo.URL != "" {
+		dlCtx, dlCancel := context.WithTimeout(s.c, 15*time.Second)
 		defer dlCancel()
-		req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, picInfo.URL, nil)
+		req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, s.picInfo.URL, nil)
 		if err == nil {
 			httpResp, err := util.SharedHTTPClient(15 * time.Second).Do(req)
 			if err == nil {
 				defer httpResp.Body.Close()
 				if httpResp.StatusCode == http.StatusOK {
 					if data, err := io.ReadAll(httpResp.Body); err == nil && len(data) > 0 {
-						imgData = data
+						s.imgData = data
 					}
 				}
 			}
 		}
 	}
 
+}
+
+func (s *stalkSession) formatAndSend() error {
 	var sb strings.Builder
 	sb.WriteString("*WhatsApp Profile Info*\n\n")
 
-	if targetNumber != "" {
-		sb.WriteString(fmt.Sprintf("- *Tag:* @%s\n", targetNumber))
-	} else if !targetLID.IsEmpty() {
-		sb.WriteString(fmt.Sprintf("- *Tag LID:* @%s\n", targetLID.User))
+	if s.targetNumber != "" {
+		sb.WriteString(fmt.Sprintf("- *Tag:* @%s\n", s.targetNumber))
+	} else if !s.targetLID.IsEmpty() {
+		sb.WriteString(fmt.Sprintf("- *Tag LID:* @%s\n", s.targetLID.User))
 	} else {
-		sb.WriteString(fmt.Sprintf("- *Tag JID:* @%s\n", targetJID.User))
+		sb.WriteString(fmt.Sprintf("- *Tag JID:* @%s\n", s.targetJID.User))
 	}
 
-	if targetPushName != "" {
-		sb.WriteString(fmt.Sprintf("- *Push Name:* %s\n", targetPushName))
+	if s.targetPushName != "" {
+		sb.WriteString(fmt.Sprintf("- *Push Name:* %s\n", s.targetPushName))
 	}
 
-	if contactInfo.FullName != "" {
-		sb.WriteString(fmt.Sprintf("- *Nama Kontak:* %s\n", contactInfo.FullName))
+	if s.contactInfo.FullName != "" {
+		sb.WriteString(fmt.Sprintf("- *Nama Kontak:* %s\n", s.contactInfo.FullName))
 	}
 
-	if targetNumber != "" {
-		sb.WriteString(fmt.Sprintf("- *Nomor HP:* %s\n", formatStalkNumber(targetNumber)))
-		sb.WriteString(fmt.Sprintf("- *JID Phone:* %s@s.whatsapp.net\n", targetNumber))
+	if s.targetNumber != "" {
+		sb.WriteString(fmt.Sprintf("- *Nomor HP:* %s\n", formatStalkNumber(s.targetNumber)))
+		sb.WriteString(fmt.Sprintf("- *JID Phone:* %s@s.whatsapp.net\n", s.targetNumber))
 	}
 
-	if !targetLID.IsEmpty() {
-		sb.WriteString(fmt.Sprintf("- *JID LID:* %s\n", targetLID.String()))
+	if !s.targetLID.IsEmpty() {
+		sb.WriteString(fmt.Sprintf("- *JID LID:* %s\n", s.targetLID.String()))
 	}
 
-	isBusiness := bizProfile != nil || (userInfo != nil && userInfo.VerifiedName != nil)
-	isVerified := userInfo != nil && userInfo.VerifiedName != nil
-	isBot := targetJID.IsBot() || (!targetPN.IsEmpty() && targetPN.IsBot())
+	isBusiness := s.bizProfile != nil || (s.userInfo != nil && s.userInfo.VerifiedName != nil)
+	isVerified := s.userInfo != nil && s.userInfo.VerifiedName != nil
+	isBot := s.targetJID.IsBot() || (!s.targetPN.IsEmpty() && s.targetPN.IsBot())
 
 	accountType := "WhatsApp Standar (Personal)"
 	if isVerified {
@@ -385,28 +399,28 @@ func handleStalk(ctx *command.Context) error {
 	}
 
 	userBio := ""
-	if userInfo != nil {
-		userBio = strings.TrimSpace(userInfo.Status)
+	if s.userInfo != nil {
+		userBio = strings.TrimSpace(s.userInfo.Status)
 	}
 	if userBio != "" {
 		sb.WriteString(fmt.Sprintf("- *Bio / About:* %s\n", userBio))
 	}
 
-	if targetNumber != "" {
-		country, flag := getStalkCountry(targetNumber)
-		operator := getStalkOperator(targetNumber)
+	if s.targetNumber != "" {
+		country, flag := getStalkCountry(s.targetNumber)
+		operator := getStalkOperator(s.targetNumber)
 		sb.WriteString(fmt.Sprintf("- *Negara:* %s %s\n", flag, country))
 		if operator != "" {
 			sb.WriteString(fmt.Sprintf("- *Provider:* %s\n", operator))
 		}
-		sb.WriteString(fmt.Sprintf("- *Direct Chat:* https://wa.me/%s\n", targetNumber))
+		sb.WriteString(fmt.Sprintf("- *Direct Chat:* https://wa.me/%s\n", s.targetNumber))
 	}
 
-	if len(devices) > 0 {
+	if len(s.devices) > 0 {
 		primaryCount := 0
 		companionCount := 0
 		var devDetails []string
-		for _, dev := range devices {
+		for _, dev := range s.devices {
 			if dev.Device == 0 {
 				primaryCount++
 				devDetails = append(devDetails, "Ponsel Utama (#0)")
@@ -415,34 +429,34 @@ func handleStalk(ctx *command.Context) error {
 				devDetails = append(devDetails, fmt.Sprintf("Web/Desktop (#%d)", dev.Device))
 			}
 		}
-		sb.WriteString(fmt.Sprintf("- *Multi-Device:* %d Perangkat Aktif (%d Ponsel Utama, %d Web/Desktop)\n", len(devices), primaryCount, companionCount))
+		sb.WriteString(fmt.Sprintf("- *Multi-Device:* %d Perangkat Aktif (%d Ponsel Utama, %d Web/Desktop)\n", len(s.devices), primaryCount, companionCount))
 		if len(devDetails) > 0 {
 			sb.WriteString(fmt.Sprintf("- *Sesi Perangkat:* %s\n", strings.Join(devDetails, ", ")))
 		}
 	}
 
-	if ctx.IsGroup {
+	if s.ctx.IsGroup {
 		roleStr := "Anggota"
-		if isSuperAdmin {
+		if s.isSuperAdmin {
 			roleStr = "👑 Pembuat Grup / Super Admin"
-		} else if isAdmin {
+		} else if s.isAdmin {
 			roleStr = "🛡️ Admin Grup"
-		} else if !inGroup {
+		} else if !s.inGroup {
 			roleStr = "Bukan Anggota Grup"
 		}
 
-		if groupName != "" {
-			sb.WriteString(fmt.Sprintf("- *Grup:* %s (Jabatan: %s)\n", groupName, roleStr))
+		if s.groupName != "" {
+			sb.WriteString(fmt.Sprintf("- *Grup:* %s (Jabatan: %s)\n", s.groupName, roleStr))
 		} else {
 			sb.WriteString(fmt.Sprintf("- *Jabatan Grup:* %s\n", roleStr))
 		}
 	}
 
-	if isBusiness && bizProfile != nil {
+	if isBusiness && s.bizProfile != nil {
 		sb.WriteString("\n*Profil Bisnis*\n")
-		if len(bizProfile.Categories) > 0 {
+		if len(s.bizProfile.Categories) > 0 {
 			var catNames []string
-			for _, cat := range bizProfile.Categories {
+			for _, cat := range s.bizProfile.Categories {
 				if cat.Name != "" {
 					catNames = append(catNames, cat.Name)
 				}
@@ -452,22 +466,22 @@ func handleStalk(ctx *command.Context) error {
 			}
 		}
 
-		if bizProfile.ProfileOptions != nil {
-			if desc, ok := bizProfile.ProfileOptions["description"]; ok && strings.TrimSpace(desc) != "" {
+		if s.bizProfile.ProfileOptions != nil {
+			if desc, ok := s.bizProfile.ProfileOptions["description"]; ok && strings.TrimSpace(desc) != "" {
 				sb.WriteString(fmt.Sprintf("- *Deskripsi:* %s\n", strings.TrimSpace(desc)))
 			}
 		}
 
-		if bizProfile.Email != "" {
-			sb.WriteString(fmt.Sprintf("- *Email:* %s\n", bizProfile.Email))
+		if s.bizProfile.Email != "" {
+			sb.WriteString(fmt.Sprintf("- *Email:* %s\n", s.bizProfile.Email))
 		}
-		if bizProfile.Address != "" {
-			sb.WriteString(fmt.Sprintf("- *Alamat:* %s\n", bizProfile.Address))
+		if s.bizProfile.Address != "" {
+			sb.WriteString(fmt.Sprintf("- *Alamat:* %s\n", s.bizProfile.Address))
 		}
 
-		if bizProfile.ProfileOptions != nil {
+		if s.bizProfile.ProfileOptions != nil {
 			var sites []string
-			for k, v := range bizProfile.ProfileOptions {
+			for k, v := range s.bizProfile.ProfileOptions {
 				val := strings.TrimSpace(v)
 				if val == "" {
 					continue
@@ -482,27 +496,27 @@ func handleStalk(ctx *command.Context) error {
 			}
 		}
 
-		if bizProfile.BusinessHoursTimeZone != "" {
-			sb.WriteString(fmt.Sprintf("- *Zona Waktu:* %s\n", bizProfile.BusinessHoursTimeZone))
+		if s.bizProfile.BusinessHoursTimeZone != "" {
+			sb.WriteString(fmt.Sprintf("- *Zona Waktu:* %s\n", s.bizProfile.BusinessHoursTimeZone))
 		}
 	}
 
 	reportText := strings.TrimSpace(sb.String())
 
 	mentionJID := ""
-	if targetNumber != "" {
-		mentionJID = targetNumber + "@s.whatsapp.net"
-	} else if !targetLID.IsEmpty() {
-		mentionJID = targetLID.String()
+	if s.targetNumber != "" {
+		mentionJID = s.targetNumber + "@s.whatsapp.net"
+	} else if !s.targetLID.IsEmpty() {
+		mentionJID = s.targetLID.String()
 	} else {
-		mentionJID = targetJID.String()
+		mentionJID = s.targetJID.String()
 	}
 
-	if len(imgData) > 0 {
-		return ctx.ReplyImage(imgData, "image/jpeg", reportText, mentionJID)
+	if len(s.imgData) > 0 {
+		return s.ctx.ReplyImage(s.imgData, "image/jpeg", reportText, mentionJID)
 	}
 
-	return ctx.ReplyWithMentions(reportText, mentionJID)
+	return s.ctx.ReplyWithMentions(reportText, mentionJID)
 }
 
 func formatStalkNumber(num string) string {

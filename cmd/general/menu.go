@@ -58,5 +58,11 @@ func handleMenu(ctx *command.Context) error {
 		}
 	}
 
-	return ctx.Reply(strings.TrimSpace(sb.String()))
+	return ctx.ReplyWithLinkPreview(strings.TrimSpace(sb.String()), command.LinkPreview{
+		URL:             "https://github.com/jochris/Gowa",
+		Title:           botTitle,
+		Description:     "Daftar perintah bot",
+		Thumbnail:       command.MenuThumbnail,
+		InlineThumbnail: command.MenuThumbnailSmall,
+	})
 }

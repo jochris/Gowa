@@ -1,6 +1,7 @@
-package storage
+package storage_test
 
 import (
+	"gowa/internal/storage"
 	"os"
 	"path/filepath"
 	"sync"
@@ -11,7 +12,7 @@ func TestConfigLoadSaveAndConcurrency(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfgPath := filepath.Join(tmpDir, "config.json")
 
-	cfg, err := LoadConfig(cfgPath)
+	cfg, err := storage.LoadConfig(cfgPath)
 	if err != nil {
 		t.Fatalf("LoadConfig failed: %v", err)
 	}
@@ -53,7 +54,7 @@ func TestConfigLoadSaveAndConcurrency(t *testing.T) {
 		t.Fatalf("final Save failed: %v", err)
 	}
 
-	reloaded, err := LoadConfig(cfgPath)
+	reloaded, err := storage.LoadConfig(cfgPath)
 	if err != nil {
 		t.Fatalf("reload failed: %v", err)
 	}

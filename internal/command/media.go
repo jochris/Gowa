@@ -143,62 +143,26 @@ func (c *Context) GetQuotedMessage() *waProto.Message {
 	return nil
 }
 
-func (c *Context) SendImage(data []byte, mimeType, caption string) error {
-	if mimeType == "" {
-		mimeType = "image/jpeg"
-	}
-
+func (c *Context) uploadMedia(data []byte, mediaType whatsmeow.MediaType, label string, timeout time.Duration) (whatsmeow.UploadResponse, error) {
 	ctx := c.Ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	upCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaImage)
+	resp, err := c.Client.Upload(upCtx, data, mediaType)
 	if err != nil {
-		return fmt.Errorf("upload gambar gagal: %w", err)
+		return resp, fmt.Errorf("upload %s gagal: %w", label, err)
 	}
-
-	msg := &waProto.Message{
-		ImageMessage: &waProto.ImageMessage{
-			Caption:       proto.String(caption),
-			Mimetype:      proto.String(mimeType),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-		},
-	}
-
-	return c.sendInternal(c.Chat, msg)
+	return resp, nil
 }
 
-func (c *Context) ReplyImage(data []byte, mimeType, caption string, mentions ...string) error {
-	if mimeType == "" {
-		mimeType = "image/jpeg"
-	}
-
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaImage)
-	if err != nil {
-		return fmt.Errorf("upload gambar gagal: %w", err)
-	}
-
+func (c *Context) replyContextInfo(mentions ...string) *waProto.ContextInfo {
 	var participant *string
 	if c.IsGroup {
-		p := c.Event.Info.Sender.ToNonAD().String()
-		participant = proto.String(p)
+		participant = proto.String(c.Event.Info.Sender.ToNonAD().String())
 	}
-
 	ci := &waProto.ContextInfo{
 		StanzaID:      proto.String(c.Event.Info.ID),
 		Participant:   participant,
@@ -207,336 +171,177 @@ func (c *Context) ReplyImage(data []byte, mimeType, caption string, mentions ...
 	if len(mentions) > 0 {
 		ci.MentionedJID = mentions
 	}
+	return ci
+}
 
-	msg := &waProto.Message{
-		ImageMessage: &waProto.ImageMessage{
-			Caption:       proto.String(caption),
-			Mimetype:      proto.String(mimeType),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-			ContextInfo:   ci,
-		},
+func (c *Context) sendImage(data []byte, mimeType, caption string, reply bool, mentions ...string) error {
+	if mimeType == "" {
+		mimeType = "image/jpeg"
 	}
+	resp, err := c.uploadMedia(data, whatsmeow.MediaImage, "gambar", 60*time.Second)
+	if err != nil {
+		return err
+	}
+	img := &waProto.ImageMessage{
+		Caption:       proto.String(caption),
+		Mimetype:      proto.String(mimeType),
+		URL:           &resp.URL,
+		DirectPath:    &resp.DirectPath,
+		MediaKey:      resp.MediaKey,
+		FileEncSHA256: resp.FileEncSHA256,
+		FileSHA256:    resp.FileSHA256,
+		FileLength:    &resp.FileLength,
+	}
+	if reply {
+		img.ContextInfo = c.replyContextInfo(mentions...)
+	}
+	return c.sendInternal(c.Chat, &waProto.Message{ImageMessage: img})
+}
 
-	return c.sendInternal(c.Chat, msg)
+func (c *Context) SendImage(data []byte, mimeType, caption string) error {
+	return c.sendImage(data, mimeType, caption, false)
+}
+
+func (c *Context) ReplyImage(data []byte, mimeType, caption string, mentions ...string) error {
+	return c.sendImage(data, mimeType, caption, true, mentions...)
+}
+
+func (c *Context) sendAudio(data []byte, mimeType string, isPtt bool, reply bool, seconds ...uint32) error {
+	if mimeType == "" {
+		mimeType = "audio/ogg; codecs=opus"
+	}
+	resp, err := c.uploadMedia(data, whatsmeow.MediaAudio, "audio", 60*time.Second)
+	if err != nil {
+		return err
+	}
+	var sec *uint32
+	if len(seconds) > 0 && seconds[0] > 0 {
+		sec = proto.Uint32(seconds[0])
+	}
+	audio := &waProto.AudioMessage{
+		Mimetype:      proto.String(mimeType),
+		PTT:           proto.Bool(isPtt),
+		URL:           &resp.URL,
+		DirectPath:    &resp.DirectPath,
+		MediaKey:      resp.MediaKey,
+		FileEncSHA256: resp.FileEncSHA256,
+		FileSHA256:    resp.FileSHA256,
+		FileLength:    &resp.FileLength,
+		Seconds:       sec,
+	}
+	if reply {
+		audio.ContextInfo = c.replyContextInfo()
+	}
+	return c.sendInternal(c.Chat, &waProto.Message{AudioMessage: audio})
 }
 
 func (c *Context) SendAudio(data []byte, mimeType string, isPtt bool, seconds ...uint32) error {
-	if mimeType == "" {
-		mimeType = "audio/ogg; codecs=opus"
-	}
-
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaAudio)
-	if err != nil {
-		return fmt.Errorf("upload audio gagal: %w", err)
-	}
-
-	var sec *uint32
-	if len(seconds) > 0 && seconds[0] > 0 {
-		sec = proto.Uint32(seconds[0])
-	}
-
-	msg := &waProto.Message{
-		AudioMessage: &waProto.AudioMessage{
-			Mimetype:      proto.String(mimeType),
-			PTT:           proto.Bool(isPtt),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-			Seconds:       sec,
-		},
-	}
-
-	return c.sendInternal(c.Chat, msg)
+	return c.sendAudio(data, mimeType, isPtt, false, seconds...)
 }
 
 func (c *Context) ReplyAudio(data []byte, mimeType string, isPtt bool, seconds ...uint32) error {
+	return c.sendAudio(data, mimeType, isPtt, true, seconds...)
+}
+
+func (c *Context) sendVideo(data []byte, mimeType, caption string, reply bool) error {
 	if mimeType == "" {
-		mimeType = "audio/ogg; codecs=opus"
+		mimeType = "video/mp4"
 	}
-
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
+	timeout := 60 * time.Second
+	if reply {
+		timeout = 90 * time.Second
 	}
-	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaAudio)
+	resp, err := c.uploadMedia(data, whatsmeow.MediaVideo, "video", timeout)
 	if err != nil {
-		return fmt.Errorf("upload audio gagal: %w", err)
+		return err
 	}
-
-	var participant *string
-	if c.IsGroup {
-		p := c.Event.Info.Sender.ToNonAD().String()
-		participant = proto.String(p)
+	video := &waProto.VideoMessage{
+		Caption:       proto.String(caption),
+		Mimetype:      proto.String(mimeType),
+		URL:           &resp.URL,
+		DirectPath:    &resp.DirectPath,
+		MediaKey:      resp.MediaKey,
+		FileEncSHA256: resp.FileEncSHA256,
+		FileSHA256:    resp.FileSHA256,
+		FileLength:    &resp.FileLength,
 	}
-
-	var sec *uint32
-	if len(seconds) > 0 && seconds[0] > 0 {
-		sec = proto.Uint32(seconds[0])
+	if reply {
+		video.ContextInfo = c.replyContextInfo()
 	}
-
-	msg := &waProto.Message{
-		AudioMessage: &waProto.AudioMessage{
-			Mimetype:      proto.String(mimeType),
-			PTT:           proto.Bool(isPtt),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-			Seconds:       sec,
-			ContextInfo: &waProto.ContextInfo{
-				StanzaID:      proto.String(c.Event.Info.ID),
-				Participant:   participant,
-				QuotedMessage: c.Event.Message,
-			},
-		},
-	}
-
-	return c.sendInternal(c.Chat, msg)
+	return c.sendInternal(c.Chat, &waProto.Message{VideoMessage: video})
 }
 
 func (c *Context) SendVideo(data []byte, mimeType, caption string) error {
-	if mimeType == "" {
-		mimeType = "video/mp4"
-	}
-
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaVideo)
-	if err != nil {
-		return fmt.Errorf("upload video gagal: %w", err)
-	}
-
-	msg := &waProto.Message{
-		VideoMessage: &waProto.VideoMessage{
-			Caption:       proto.String(caption),
-			Mimetype:      proto.String(mimeType),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-		},
-	}
-
-	return c.sendInternal(c.Chat, msg)
+	return c.sendVideo(data, mimeType, caption, false)
 }
 
 func (c *Context) ReplyVideo(data []byte, mimeType, caption string) error {
+	return c.sendVideo(data, mimeType, caption, true)
+}
+
+func (c *Context) sendDocument(data []byte, fileName, mimeType, caption string, reply bool) error {
 	if mimeType == "" {
-		mimeType = "video/mp4"
+		mimeType = "application/octet-stream"
 	}
-
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
+	timeout := 60 * time.Second
+	if reply {
+		timeout = 90 * time.Second
 	}
-	upCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaVideo)
+	resp, err := c.uploadMedia(data, whatsmeow.MediaDocument, "dokumen", timeout)
 	if err != nil {
-		return fmt.Errorf("upload video gagal: %w", err)
+		return err
 	}
-
-	var participant *string
-	if c.IsGroup {
-		p := c.Event.Info.Sender.ToNonAD().String()
-		participant = proto.String(p)
+	doc := &waProto.DocumentMessage{
+		Title:         proto.String(fileName),
+		FileName:      proto.String(fileName),
+		Caption:       proto.String(caption),
+		Mimetype:      proto.String(mimeType),
+		URL:           &resp.URL,
+		DirectPath:    &resp.DirectPath,
+		MediaKey:      resp.MediaKey,
+		FileEncSHA256: resp.FileEncSHA256,
+		FileSHA256:    resp.FileSHA256,
+		FileLength:    &resp.FileLength,
 	}
-
-	msg := &waProto.Message{
-		VideoMessage: &waProto.VideoMessage{
-			Caption:       proto.String(caption),
-			Mimetype:      proto.String(mimeType),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-			ContextInfo: &waProto.ContextInfo{
-				StanzaID:      proto.String(c.Event.Info.ID),
-				Participant:   participant,
-				QuotedMessage: c.Event.Message,
-			},
-		},
+	if reply {
+		doc.ContextInfo = c.replyContextInfo()
 	}
-
-	return c.sendInternal(c.Chat, msg)
+	return c.sendInternal(c.Chat, &waProto.Message{DocumentMessage: doc})
 }
 
 func (c *Context) SendDocument(data []byte, fileName, mimeType, caption string) error {
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
-
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaDocument)
-	if err != nil {
-		return fmt.Errorf("upload dokumen gagal: %w", err)
-	}
-
-	msg := &waProto.Message{
-		DocumentMessage: &waProto.DocumentMessage{
-			Title:         proto.String(fileName),
-			FileName:      proto.String(fileName),
-			Caption:       proto.String(caption),
-			Mimetype:      proto.String(mimeType),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-		},
-	}
-
-	return c.sendInternal(c.Chat, msg)
+	return c.sendDocument(data, fileName, mimeType, caption, false)
 }
 
 func (c *Context) ReplyDocument(data []byte, fileName, mimeType, caption string) error {
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
+	return c.sendDocument(data, fileName, mimeType, caption, true)
+}
 
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	upCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaDocument)
+func (c *Context) sendSticker(data []byte, isAnimated bool, reply bool) error {
+	resp, err := c.uploadMedia(data, whatsmeow.MediaImage, "stiker", 60*time.Second)
 	if err != nil {
-		return fmt.Errorf("upload dokumen gagal: %w", err)
+		return err
 	}
-
-	var participant *string
-	if c.IsGroup {
-		p := c.Event.Info.Sender.ToNonAD().String()
-		participant = proto.String(p)
+	sticker := &waProto.StickerMessage{
+		Mimetype:      proto.String("image/webp"),
+		URL:           &resp.URL,
+		DirectPath:    &resp.DirectPath,
+		MediaKey:      resp.MediaKey,
+		FileEncSHA256: resp.FileEncSHA256,
+		FileSHA256:    resp.FileSHA256,
+		FileLength:    &resp.FileLength,
+		IsAnimated:    proto.Bool(isAnimated),
 	}
-
-	msg := &waProto.Message{
-		DocumentMessage: &waProto.DocumentMessage{
-			Title:         proto.String(fileName),
-			FileName:      proto.String(fileName),
-			Caption:       proto.String(caption),
-			Mimetype:      proto.String(mimeType),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-			ContextInfo: &waProto.ContextInfo{
-				StanzaID:      proto.String(c.Event.Info.ID),
-				Participant:   participant,
-				QuotedMessage: c.Event.Message,
-			},
-		},
+	if reply {
+		sticker.ContextInfo = c.replyContextInfo()
 	}
-
-	return c.sendInternal(c.Chat, msg)
+	return c.sendInternal(c.Chat, &waProto.Message{StickerMessage: sticker})
 }
 
 func (c *Context) SendSticker(data []byte, isAnimated bool) error {
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaImage)
-	if err != nil {
-		return fmt.Errorf("upload stiker gagal: %w", err)
-	}
-
-	msg := &waProto.Message{
-		StickerMessage: &waProto.StickerMessage{
-			Mimetype:      proto.String("image/webp"),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-			IsAnimated:    proto.Bool(isAnimated),
-		},
-	}
-
-	return c.sendInternal(c.Chat, msg)
+	return c.sendSticker(data, isAnimated, false)
 }
 
 func (c *Context) ReplySticker(data []byte, isAnimated bool) error {
-	ctx := c.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	resp, err := c.Client.Upload(upCtx, data, whatsmeow.MediaImage)
-	if err != nil {
-		return fmt.Errorf("upload stiker gagal: %w", err)
-	}
-
-	var participant *string
-	if c.IsGroup {
-		p := c.Event.Info.Sender.ToNonAD().String()
-		participant = proto.String(p)
-	}
-
-	msg := &waProto.Message{
-		StickerMessage: &waProto.StickerMessage{
-			Mimetype:      proto.String("image/webp"),
-			URL:           &resp.URL,
-			DirectPath:    &resp.DirectPath,
-			MediaKey:      resp.MediaKey,
-			FileEncSHA256: resp.FileEncSHA256,
-			FileSHA256:    resp.FileSHA256,
-			FileLength:    &resp.FileLength,
-			IsAnimated:    proto.Bool(isAnimated),
-			ContextInfo: &waProto.ContextInfo{
-				StanzaID:      proto.String(c.Event.Info.ID),
-				Participant:   participant,
-				QuotedMessage: c.Event.Message,
-			},
-		},
-	}
-
-	return c.sendInternal(c.Chat, msg)
+	return c.sendSticker(data, isAnimated, true)
 }

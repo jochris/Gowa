@@ -16,6 +16,7 @@ func main() {
 	configPath := flag.String("config", "config.json", "Lokasi file konfigurasi")
 	phoneFlag := flag.String("phone", "", "Nomor telepon untuk pairing code (contoh: 628123456789)")
 	prefixFlag := flag.String("prefix", "", "Prefix perintah bot (contoh: . atau !)")
+	logoutFlag := flag.Bool("logout", false, "Logout sesi WhatsApp tersimpan lalu keluar (untuk pairing ulang)")
 	flag.Parse()
 
 	cfg, err := storage.LoadConfig(*configPath)
@@ -44,6 +45,13 @@ func main() {
 	b, err := bot.New(cfg)
 	if err != nil {
 		util.Error("Init", "Gagal membuat instance bot: %v", err)
+		return
+	}
+
+	if *logoutFlag {
+		if err := b.Logout(); err != nil {
+			util.Error("Logout", "Gagal logout sesi WhatsApp: %v", err)
+		}
 		return
 	}
 

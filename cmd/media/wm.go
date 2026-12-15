@@ -66,13 +66,13 @@ func handleWM(ctx *command.Context) error {
 				ctx.BotPrefix, ctx.BotPrefix,
 			))
 		}
-		packName = defaultStickerPack
+		packName = DefaultStickerPack
 		if ctx.Config != nil && ctx.Config.BotName != "" {
 			packName = ctx.Config.BotName
 		}
-		authorName = defaultStickerAuthor
+		authorName = DefaultStickerAuthor
 	} else {
-		packName, authorName = parseStickerMetadata(cleanArgs)
+		packName, authorName = ParseStickerMetadata(cleanArgs)
 		if !ctx.IsOwner && !strings.Contains(cleanArgs, "|") && ctx.Event != nil && ctx.Event.Info.PushName != "" {
 			authorName = ctx.Event.Info.PushName
 		}

@@ -32,7 +32,7 @@ type subBotInstance struct {
 	client         *whatsmeow.Client
 	container      *sqlstore.Container
 	sentCache      *command.SentCache
-	state          *clientState
+	state          *ClientState
 	stopNodeFilter context.CancelFunc
 
 	connected atomic.Bool
@@ -66,7 +66,7 @@ func (sb *subBotInstance) closeResources() {
 		sb.stopNodeFilter()
 	}
 	if sb.container != nil {
-		_ = sb.container.Close()
+		util.WarnErr("JadiBot", "Gagal menutup database sub-bot "+sb.phone, sb.container.Close())
 	}
 }
 
@@ -104,6 +104,23 @@ func (m *SubBotManager) MaxSubBots() int {
 	return m.maxSubBots
 }
 
+// BaseDir returns the directory holding sub-bot sessions.
+func (m *SubBotManager) BaseDir() string {
+	return m.baseDir
+}
+
+// BuildSubConfig builds and saves the config for a sub-bot phone number.
+func (m *SubBotManager) BuildSubConfig(phone string) *storage.Config {
+	return m.buildSubConfig(phone)
+}
+
+// RegisterBot records a sub-bot instance for phone without pairing it.
+func (m *SubBotManager) RegisterBot(phone string, cfg *storage.Config) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.bots[phone] = &subBotInstance{phone: phone, cfg: cfg, startedAt: time.Now()}
+}
+
 func (m *SubBotManager) sessionDir(phone string) string {
 	return filepath.Join(m.baseDir, phone)
 }
@@ -120,7 +137,9 @@ func (m *SubBotManager) removeSessionFiles(phone string) {
 	if phone == "" {
 		return
 	}
-	_ = os.RemoveAll(m.sessionDir(phone))
+	if err := os.RemoveAll(m.sessionDir(phone)); err != nil {
+		util.Warn("JadiBot", "Gagal menghapus sesi %s: %v", phone, err)
+	}
 }
 
 func (m *SubBotManager) buildSubConfig(phone string) *storage.Config {
@@ -144,7 +163,9 @@ func (m *SubBotManager) buildSubConfig(phone string) *storage.Config {
 	cfg.OwnerNumbers = []string{phone}
 	cfg.FilePath = cfgPath
 	cfg.Validate()
-	_ = cfg.Save()
+	if err := cfg.Save(); err != nil {
+		util.Warn("JadiBot", "Gagal menyimpan config sub-bot: %v", err)
+	}
 
 	return cfg
 }
@@ -162,7 +183,7 @@ func (m *SubBotManager) createInstance(ctx context.Context, phone, requestedBy s
 
 	deviceStore, err := container.GetFirstDevice(ctx)
 	if err != nil {
-		_ = container.Close()
+		util.WarnErr("JadiBot", "Gagal menutup database sub-bot "+phone, container.Close())
 		return nil, fmt.Errorf("gagal membuka device store sub-bot: %w", err)
 	}
 
@@ -170,11 +191,13 @@ func (m *SubBotManager) createInstance(ctx context.Context, phone, requestedBy s
 	client := whatsmeow.NewClient(deviceStore, clientLog)
 	client.EnableAutoReconnect = true
 	client.AutoTrustIdentity = true
-	client.ManualHistorySyncDownload = true
-	client.DisableManualHistorySyncReceipt = true
+	// History sync must download automatically: it carries the NCT salt and
+	// privacy tokens WhatsApp requires for private-chat sends (error 463).
+	client.ManualHistorySyncDownload = false
+	client.DisableManualHistorySyncReceipt = false
 
 	sentCache := command.NewSentCache()
-	state := newClientState("WARMER/" + phone)
+	state := NewClientState("WARMER/" + phone)
 	nodeCtx, nodeCancel := context.WithCancel(context.Background())
 
 	sb := &subBotInstance{
@@ -219,13 +242,13 @@ func (m *SubBotManager) createInstance(ctx context.Context, phone, requestedBy s
 		OnLoggedOut: func() {
 			sb.connected.Store(false)
 			go func() {
-				_ = m.Stop(phone, true)
+				util.WarnErr("JadiBot", "Gagal menghentikan sub-bot "+phone, m.Stop(phone, true))
 			}()
 		},
 		OnReplaced: func() {
 			sb.connected.Store(false)
 			go func() {
-				_ = m.Stop(phone, false)
+				util.WarnErr("JadiBot", "Gagal menghentikan sub-bot "+phone, m.Stop(phone, false))
 			}()
 		},
 	}))
@@ -234,13 +257,13 @@ func (m *SubBotManager) createInstance(ctx context.Context, phone, requestedBy s
 }
 
 func (m *SubBotManager) StartPairing(ctx context.Context, rawPhone, requestedBy string) (string, error) {
-	phone := cleanPhoneNumber(rawPhone)
+	phone := CleanPhoneNumber(rawPhone)
 	if len(phone) < 9 || len(phone) > 15 {
 		return "", fmt.Errorf("format nomor telepon tidak valid: %q", rawPhone)
 	}
 
 	if m.mainClient != nil && m.mainClient.Store != nil && m.mainClient.Store.ID != nil {
-		if cleanPhoneNumber(m.mainClient.Store.ID.User) == phone {
+		if CleanPhoneNumber(m.mainClient.Store.ID.User) == phone {
 			return "", fmt.Errorf("nomor %s sudah menjadi bot utama", phone)
 		}
 	}
@@ -327,18 +350,18 @@ func (m *SubBotManager) StartPairing(ctx context.Context, rawPhone, requestedBy 
 	sb.pairingTimer = time.AfterFunc(pairingTimeout, func() {
 		if !sb.paired.Load() {
 			util.Warn("JadiBot", "Pairing untuk %s kedaluwarsa (tidak ditautkan dalam %v), membersihkan sesi...", phone, pairingTimeout)
-			_ = m.Stop(phone, true)
+			util.WarnErr("JadiBot", "Gagal menghentikan sub-bot "+phone, m.Stop(phone, true))
 		}
 	})
 	sb.timerMu.Unlock()
 
-	formatted := formatPairingCode(code)
+	formatted := FormatPairingCode(code)
 	util.Info("JadiBot", "Kode pairing dibuat untuk sub-bot %s (diminta oleh %s)", phone, requestedBy)
 	return formatted, nil
 }
 
 func (m *SubBotManager) Stop(rawPhone string, deleteSession bool) error {
-	phone := cleanPhoneNumber(rawPhone)
+	phone := CleanPhoneNumber(rawPhone)
 	if phone == "" {
 		return fmt.Errorf("nomor sub-bot tidak valid")
 	}
@@ -403,7 +426,7 @@ func (m *SubBotManager) RestoreSaved(ctx context.Context) {
 			continue
 		}
 		phone := entry.Name()
-		if clean := cleanPhoneNumber(phone); clean != phone || len(phone) < 9 {
+		if clean := CleanPhoneNumber(phone); clean != phone || len(phone) < 9 {
 			continue
 		}
 		if _, err := os.Stat(m.sessionDBPath(phone)); err == nil {
@@ -460,7 +483,7 @@ func (m *SubBotManager) RestoreSaved(ctx context.Context) {
 
 			if err := sb.client.Connect(); err != nil {
 				util.Warn("JadiBot", "Gagal menyambungkan ulang sub-bot %s: %v", phone, err)
-				_ = m.Stop(phone, false)
+				util.WarnErr("JadiBot", "Gagal menghentikan sub-bot "+phone, m.Stop(phone, false))
 			} else {
 				util.Success("JadiBot", "Sub-bot %s berhasil disambungkan kembali.", phone)
 			}

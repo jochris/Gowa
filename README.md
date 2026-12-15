@@ -67,6 +67,81 @@ Copy [`config.example.json`](config.example.json) to `config.json` (or run `./go
 | `delete_reaction` | `string` | `"❌"` | Reaction emoji to revoke messages |
 | `max_subbots` | `int` | `10` | Maximum concurrent sub-bot (`jadibot`) sessions |
 
+
+## Button / Interactive Message
+
+Commands can reply with a native-flow button card using the `ReplyButtons` helper in `internal/command`. Each button has a flow `Name` (`quick_reply`, `single_select`, `cta_url`, ...) and `Params`, which the helper JSON-encodes into `buttonParamsJson`. The `id` of a `quick_reply` button or a `single_select` row is the command text dispatched when the user taps it:
+
+```go
+package owner
+
+import (
+	"gowa/internal/command"
+)
+
+func init() {
+	command.Register(&command.Command{
+		Name:    "examplebutton",
+		Cmd:     "examplebutton",
+		Categ:   "owner",
+		Desc:    "Contoh tombol interactive native flow",
+		Execute: handleExampleButton,
+	})
+}
+
+func handleExampleButton(ctx *command.Context) error {
+	prefix := ctx.BotPrefix
+	if prefix == "" {
+		prefix = "."
+	}
+
+	return ctx.ReplyButtons(
+		"Pilih salah satu bro.", // body
+		"Gowa native flow",      // footer
+		[]command.NativeFlowButton{
+			{
+				Name: "quick_reply",
+				Params: map[string]any{
+					"display_text": "Ping",
+					"id":           prefix + "ping",
+				},
+			},
+			{
+				Name: "single_select",
+				Params: map[string]any{
+					"title": "Pilih Menu",
+					"sections": []map[string]any{
+						{
+							"title": "Menu",
+							"rows": []map[string]any{
+								{
+									"header":      "Menu",
+									"title":       "Buka menu",
+									"description": "Lihat daftar perintah",
+									"id":          prefix + "menu",
+								},
+								{
+									"header":      "Ping",
+									"title":       "Cek ping",
+									"description": "Cek kecepatan respon bot",
+									"id":          prefix + "ping",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	)
+}
+```
+
+Notes:
+
+- `ReplyButtons` sends the card with no header. A header is optional in the native-flow format: `BuildInteractiveMessage` accepts an `*waProto.InteractiveMessage_Header` (for example an uploaded image header) when building a custom send.
+- The helper attaches the companion `<biz><interactive type="native_flow" v="1"><native_flow v="9" name="mixed"/></interactive></biz>` node to the stanza via `SendRequestExtra.AdditionalNodes`. This is required: whatsmeow only builds the `biz` node for `buttonsMessage`/`listMessage`, not for `interactiveMessage`, and without it WhatsApp silently drops the message, so the command runs without error but nothing appears in chat. The helper also wraps the message in `viewOnce` and sets `messageVersion: 1`, which WhatsApp clients need to treat the buttons as tappable.
+- Button taps need no extra handling: `interactiveResponseMessage`, `buttonsResponseMessage`, `listResponseMessage`, and template button replies are parsed by the message handler and dispatched as normal command text from the same sender, so a tap on the `Ping` button above runs `.ping`.
+
 ## Testing
 
 ```bash

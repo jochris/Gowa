@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 
 	"go.mau.fi/whatsmeow/types"
 )
@@ -42,18 +43,18 @@ func init() {
 
 func resolveSenderPhone(ctx *command.Context) string {
 	if !ctx.SenderPN.IsEmpty() && ctx.SenderPN.Server == types.DefaultUserServer {
-		return cleanDigits(ctx.SenderPN.User)
+		return CleanDigits(ctx.SenderPN.User)
 	}
 	if ctx.Sender.Server == types.DefaultUserServer {
-		return cleanDigits(ctx.Sender.User)
+		return CleanDigits(ctx.Sender.User)
 	}
 	if pn, err := ctx.ResolvePN(ctx.Sender); err == nil && !pn.IsEmpty() && pn.Server == types.DefaultUserServer {
-		return cleanDigits(pn.User)
+		return CleanDigits(pn.User)
 	}
 	return ""
 }
 
-func cleanDigits(raw string) string {
+func CleanDigits(raw string) string {
 	var sb strings.Builder
 	for _, r := range raw {
 		if r >= '0' && r <= '9' {
@@ -81,7 +82,7 @@ func handleJadiBot(ctx *command.Context) error {
 	targetPhone := ""
 
 	if strings.TrimSpace(ctx.RawArgs) != "" {
-		targetPhone = cleanDigits(ctx.RawArgs)
+		targetPhone = CleanDigits(ctx.RawArgs)
 		if len(targetPhone) < 9 || len(targetPhone) > 15 {
 			return ctx.Reply(fmt.Sprintf(
 				"❌ Format nomor tidak valid.\n\n*Cara Penggunaan:*\n- Nomor sendiri: `%sjadibot`\n- Dengan nomor: `%sjadibot 6281234567890`",
@@ -150,10 +151,10 @@ func handleStopJadiBot(ctx *command.Context) error {
 			return ctx.Reply("❌ Hanya pemilik sub-bot ini yang dapat menghentikannya.")
 		}
 		subPhone := ctx.SubBotID
-		_ = ctx.Reply(fmt.Sprintf("🛑 Sub-bot `+%s` akan dihentikan dan sesinya dihapus.", subPhone))
+		util.WarnErr("JadiBot", "Gagal mengirim pemberitahuan stop sub-bot", ctx.Reply(fmt.Sprintf("🛑 Sub-bot `+%s` akan dihentikan dan sesinya dihapus.", subPhone)))
 		go func() {
 			time.Sleep(500 * time.Millisecond)
-			_ = ctx.SubBots.Stop(subPhone, true)
+			util.WarnErr("JadiBot", "Gagal menghentikan sub-bot "+subPhone, ctx.SubBots.Stop(subPhone, true))
 		}()
 		return nil
 	}
@@ -162,7 +163,7 @@ func handleStopJadiBot(ctx *command.Context) error {
 	targetPhone := senderPhone
 
 	if strings.TrimSpace(ctx.RawArgs) != "" {
-		argPhone := cleanDigits(ctx.RawArgs)
+		argPhone := CleanDigits(ctx.RawArgs)
 		if len(argPhone) < 9 {
 			return ctx.Reply(fmt.Sprintf("❌ Format nomor tidak valid.\n*Penggunaan:* `%sstopjadibot [nomor]`", ctx.BotPrefix))
 		}

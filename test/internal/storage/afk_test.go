@@ -1,6 +1,7 @@
-package storage
+package storage_test
 
 import (
+	"gowa/internal/storage"
 	"path/filepath"
 	"testing"
 	"time"
@@ -8,7 +9,7 @@ import (
 
 func TestAFKStoreLifecycle(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "gowa.db")
-	store := GetAFKStore(dbPath)
+	store := storage.GetAFKStore(dbPath)
 
 	entry, err := store.Set("123456789", "628123456789", "Tester", "tidur")
 	if err != nil {
@@ -34,10 +35,10 @@ func TestAFKStoreLifecycle(t *testing.T) {
 }
 
 func TestFormatAFKDuration(t *testing.T) {
-	if got := FormatAFKDuration(42 * time.Second); got != "42 detik" {
+	if got := storage.FormatAFKDuration(42 * time.Second); got != "42 detik" {
 		t.Errorf("got %q, want 42 detik", got)
 	}
-	if got := FormatAFKDuration(2*time.Hour + 5*time.Minute + 3*time.Second); got != "2 jam 5 menit 3 detik" {
+	if got := storage.FormatAFKDuration(2*time.Hour + 5*time.Minute + 3*time.Second); got != "2 jam 5 menit 3 detik" {
 		t.Errorf("got %q, want 2 jam 5 menit 3 detik", got)
 	}
 }

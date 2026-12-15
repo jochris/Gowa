@@ -138,7 +138,7 @@ func handleIP(ctx *command.Context) error {
 	sb.WriteString("🌐 *IP & Geolocation Lookup*\n\n")
 	sb.WriteString(fmt.Sprintf("- *Target:* `%s`\n", targetHost))
 	sb.WriteString(fmt.Sprintf("- *IP Address:* `%s`\n", ipInfo.Query))
-	sb.WriteString(fmt.Sprintf("- *Negara:* %s %s (%s)\n", countryFlag(ipInfo.CountryCode), ipInfo.Country, ipInfo.CountryCode))
+	sb.WriteString(fmt.Sprintf("- *Negara:* %s %s (%s)\n", CountryFlag(ipInfo.CountryCode), ipInfo.Country, ipInfo.CountryCode))
 	sb.WriteString(fmt.Sprintf("- *Wilayah / Kota:* %s\n", locationStr))
 	if ipInfo.Timezone != "" {
 		sb.WriteString(fmt.Sprintf("- *Zona Waktu:* %s\n", ipInfo.Timezone))
@@ -164,7 +164,7 @@ func handleIP(ctx *command.Context) error {
 	return ctx.Reply(strings.TrimSpace(sb.String()))
 }
 
-func extractHost(raw string) string {
+func ExtractHost(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
@@ -208,7 +208,7 @@ func extractHost(raw string) string {
 
 func extractTargetHost(ctx *command.Context) string {
 	if ctx.RawArgs != "" {
-		if host := extractHost(ctx.RawArgs); host != "" {
+		if host := ExtractHost(ctx.RawArgs); host != "" {
 			return host
 		}
 	}
@@ -216,30 +216,30 @@ func extractTargetHost(ctx *command.Context) string {
 	quotedMsg := ctx.GetQuotedMessage()
 	if quotedMsg != nil {
 		if ext := quotedMsg.GetExtendedTextMessage(); ext != nil {
-			if h := extractHost(ext.GetText()); h != "" {
+			if h := ExtractHost(ext.GetText()); h != "" {
 				return h
 			}
-			if h := extractHost(ext.GetMatchedText()); h != "" {
+			if h := ExtractHost(ext.GetMatchedText()); h != "" {
 				return h
 			}
 		}
 		if conv := quotedMsg.GetConversation(); conv != "" {
-			if h := extractHost(conv); h != "" {
+			if h := ExtractHost(conv); h != "" {
 				return h
 			}
 		}
 		if img := quotedMsg.GetImageMessage(); img != nil {
-			if h := extractHost(img.GetCaption()); h != "" {
+			if h := ExtractHost(img.GetCaption()); h != "" {
 				return h
 			}
 		}
 		if vid := quotedMsg.GetVideoMessage(); vid != nil {
-			if h := extractHost(vid.GetCaption()); h != "" {
+			if h := ExtractHost(vid.GetCaption()); h != "" {
 				return h
 			}
 		}
 		if doc := quotedMsg.GetDocumentMessage(); doc != nil {
-			if h := extractHost(doc.GetCaption()); h != "" {
+			if h := ExtractHost(doc.GetCaption()); h != "" {
 				return h
 			}
 		}
@@ -248,7 +248,7 @@ func extractTargetHost(ctx *command.Context) string {
 	return ""
 }
 
-func countryFlag(code string) string {
+func CountryFlag(code string) string {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if len(code) != 2 {
 		return "🌐"

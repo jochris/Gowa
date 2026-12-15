@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	defaultStickerPack   = "Gowa"
-	defaultStickerAuthor = "Astralune"
+	DefaultStickerPack   = "Gowa"
+	DefaultStickerAuthor = "Astralune"
 	maxStickerVideoSec   = 8
 	maxStickerInputBytes = 25 * 1024 * 1024
 )
@@ -104,7 +104,7 @@ func handleSticker(ctx *command.Context) error {
 		return ctx.Reply("❌ Ukuran media terlalu besar (maksimal 25 MB).")
 	}
 
-	packName, authorName := parseStickerMetadata(ctx.RawArgs)
+	packName, authorName := ParseStickerMetadata(ctx.RawArgs)
 	if ctx.Config != nil && ctx.Config.BotName != "" && strings.TrimSpace(ctx.RawArgs) == "" {
 		packName = ctx.Config.BotName
 	}
@@ -143,7 +143,7 @@ func processSticker(c context.Context, fileData []byte, mediaType string, isAnim
 	finalWebpFile := filepath.Join(tmpDir, "final.webp")
 	exifFile := filepath.Join(tmpDir, "metadata.exif")
 
-	exifBytes := buildStickerExif(packName, authorName)
+	exifBytes := BuildStickerExif(packName, authorName)
 	if err := os.WriteFile(exifFile, exifBytes, 0644); err != nil {
 		return nil, false, fmt.Errorf("gagal membuat metadata stiker: %w", err)
 	}
@@ -240,29 +240,29 @@ func isImageOrVideoMime(mt string) bool {
 	return strings.HasPrefix(mt, "image/") || strings.HasPrefix(mt, "video/")
 }
 
-func parseStickerMetadata(rawArgs string) (pack, author string) {
+func ParseStickerMetadata(rawArgs string) (pack, author string) {
 	clean := strings.TrimSpace(rawArgs)
 	if clean == "" {
-		return defaultStickerPack, defaultStickerAuthor
+		return DefaultStickerPack, DefaultStickerAuthor
 	}
 
 	parts := strings.SplitN(clean, "|", 2)
 	pack = strings.TrimSpace(parts[0])
 	if pack == "" {
-		pack = defaultStickerPack
+		pack = DefaultStickerPack
 	}
 
 	if len(parts) > 1 {
 		author = strings.TrimSpace(parts[1])
 	}
 	if author == "" {
-		author = defaultStickerAuthor
+		author = DefaultStickerAuthor
 	}
 
 	return pack, author
 }
 
-func buildStickerExif(packName, author string) []byte {
+func BuildStickerExif(packName, author string) []byte {
 	jsonObj := map[string]interface{}{
 		"sticker-pack-id":        "gowa-sticker-" + time.Now().Format("20060102150405"),
 		"sticker-pack-name":      packName,

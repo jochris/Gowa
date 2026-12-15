@@ -1,20 +1,21 @@
-package storage
+package storage_test
 
 import (
+	"gowa/internal/storage"
 	"path/filepath"
 	"testing"
 )
 
 func TestGroupStorePersistence(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "gowa.db")
-	gs := GetGroupStore(dbPath)
+	gs := storage.GetGroupStore(dbPath)
 
 	gid := "120363000000000@g.us"
 	if gs.Get(gid).Welcome {
 		t.Fatal("expected welcome to be false by default")
 	}
 
-	updated, err := gs.Update(gid, func(s *GroupSettings) {
+	updated, err := gs.Update(gid, func(s *storage.GroupSettings) {
 		s.Welcome = true
 		s.WelcomeText = "Halo {user} di {group}!"
 	})
@@ -25,11 +26,7 @@ func TestGroupStorePersistence(t *testing.T) {
 		t.Fatalf("unexpected updated settings: %+v", updated)
 	}
 
-	reloaded := &GroupStore{
-		path:   gs.path,
-		groups: make(map[string]GroupSettings),
-	}
-	reloaded.load()
+	reloaded := storage.NewGroupStore(gs.Path())
 	got := reloaded.Get(gid)
 	if !got.Welcome || got.WelcomeText != "Halo {user} di {group}!" {
 		t.Fatalf("reloaded settings mismatch: %+v", got)

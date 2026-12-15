@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -25,6 +26,21 @@ var (
 	groupStoresMu sync.Mutex
 	groupStores   = make(map[string]*GroupStore)
 )
+
+// NewGroupStore creates a store backed by the JSON file at path and loads it.
+func NewGroupStore(path string) *GroupStore {
+	gs := &GroupStore{
+		path:   path,
+		groups: make(map[string]GroupSettings),
+	}
+	gs.load()
+	return gs
+}
+
+// Path returns the JSON file backing this store.
+func (gs *GroupStore) Path() string {
+	return gs.path
+}
 
 func GetGroupStore(dbPath string) *GroupStore {
 	dir := filepath.Dir(dbPath)
@@ -78,7 +94,9 @@ func (gs *GroupStore) saveLocked() error {
 		return fmt.Errorf("gagal menulis pengaturan grup: %w", err)
 	}
 	if err := os.Rename(tmpPath, gs.path); err != nil {
-		_ = os.Remove(tmpPath)
+		if rmErr := os.Remove(tmpPath); rmErr != nil {
+			log.Printf("groups: gagal menghapus file sementara %s: %v", tmpPath, rmErr)
+		}
 		return fmt.Errorf("gagal menyimpan pengaturan grup: %w", err)
 	}
 	return nil

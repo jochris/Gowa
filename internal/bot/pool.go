@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"time"
 
 	"gowa/internal/command"
 	"gowa/internal/util"
@@ -51,6 +52,11 @@ func NewWorkerPool(queueSize int) *WorkerPool {
 	return p
 }
 
+// Workers returns the number of worker goroutines in the pool.
+func (p *WorkerPool) Workers() int {
+	return p.workers
+}
+
 func (p *WorkerPool) Submit(cmd *command.Command, ctx *command.Context, trigger string) bool {
 	p.submitMu.RLock()
 	defer p.submitMu.RUnlock()
@@ -76,19 +82,24 @@ func (p *WorkerPool) workerLoop(id int) {
 }
 
 func (p *WorkerPool) executeJob(job *commandJob) {
+	started := time.Now()
 	defer func() {
 		if r := recover(); r != nil {
+			util.RecordPanic()
+			util.RecordCommand(time.Since(started), fmt.Errorf("panic: %v", r))
 			util.Error("PANIC", "Error fatal mengeksekusi %s: %v", job.cmd.Name, r)
 			if job.ctx != nil {
-				_ = job.ctx.Reply(fmt.Sprintf("*Error:* Terjadi kesalahan internal saat memproses `%s%s`.", job.ctx.BotPrefix, job.trigger))
+				util.WarnErr("CMD", "Gagal mengirim balasan error panic", job.ctx.Reply(fmt.Sprintf("*Error:* Terjadi kesalahan internal saat memproses `%s%s`.", job.ctx.BotPrefix, job.trigger)))
 			}
 		}
 	}()
 
-	if err := job.cmd.Execute(job.ctx); err != nil {
+	err := job.cmd.Execute(job.ctx)
+	util.RecordCommand(time.Since(started), err)
+	if err != nil {
 		util.Warn("CMD", "Eksekusi %s error: %v", job.cmd.Name, err)
 		if job.ctx != nil {
-			_ = job.ctx.Reply(fmt.Sprintf("*Gagal:* %v", err))
+			util.WarnErr("CMD", "Gagal mengirim balasan error", job.ctx.Reply(fmt.Sprintf("*Gagal:* %v", err)))
 		}
 	}
 }

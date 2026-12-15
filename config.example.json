@@ -9,5 +9,5 @@
   "ignore_offline": true,
   "anti_call": true,
   "delete_reaction": "❌",
-  "max_subbots": 10
+  "max_subbots": 10,
 }

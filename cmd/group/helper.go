@@ -60,10 +60,10 @@ func fetchGroupAccess(ctx *command.Context) (*groupAccess, error) {
 		if !isAdmin {
 			continue
 		}
-		if !acc.senderIsAdmin && matchesAnyUser(p, senderUsers...) {
+		if !acc.senderIsAdmin && MatchesAnyUser(p, senderUsers...) {
 			acc.senderIsAdmin = true
 		}
-		if !acc.botIsAdmin && matchesAnyUser(p, acc.botID.User, acc.botLID.User) {
+		if !acc.botIsAdmin && MatchesAnyUser(p, acc.botID.User, acc.botLID.User) {
 			acc.botIsAdmin = true
 		}
 	}
@@ -71,7 +71,7 @@ func fetchGroupAccess(ctx *command.Context) (*groupAccess, error) {
 	return acc, nil
 }
 
-func matchesAnyUser(p types.GroupParticipant, users ...string) bool {
+func MatchesAnyUser(p types.GroupParticipant, users ...string) bool {
 	for _, u := range users {
 		if u == "" {
 			continue
@@ -88,14 +88,14 @@ func findParticipant(info *types.GroupInfo, jid types.JID) (types.GroupParticipa
 		return types.GroupParticipant{}, false
 	}
 	for _, p := range info.Participants {
-		if matchesAnyUser(p, jid.User) {
+		if MatchesAnyUser(p, jid.User) {
 			return p, true
 		}
 	}
 	return types.GroupParticipant{}, false
 }
 
-func cleanGroupPhone(raw string) string {
+func CleanGroupPhone(raw string) string {
 	var sb strings.Builder
 	for _, r := range raw {
 		if r >= '0' && r <= '9' {
@@ -150,7 +150,7 @@ func resolveTargetJIDs(ctx *command.Context, info *types.GroupInfo, requirePN bo
 
 	if len(targets) == 0 && len(ctx.Args) > 0 {
 		for _, arg := range ctx.Args {
-			num := cleanGroupPhone(arg)
+			num := CleanGroupPhone(arg)
 			if len(num) >= 9 && len(num) <= 15 {
 				addJID(types.NewJID(num, types.DefaultUserServer))
 			}
@@ -168,7 +168,7 @@ func resolveTargetJIDs(ctx *command.Context, info *types.GroupInfo, requirePN bo
 	return targets
 }
 
-func collectAllMentions(info *types.GroupInfo) []string {
+func CollectAllMentions(info *types.GroupInfo) []string {
 	if info == nil {
 		return nil
 	}

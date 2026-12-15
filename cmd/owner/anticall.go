@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"gowa/internal/command"
+	"gowa/internal/util"
 )
 
 func init() {
@@ -27,12 +28,16 @@ func handleAntiCall(ctx *command.Context) error {
 		switch strings.ToLower(strings.TrimSpace(ctx.Args[0])) {
 		case "on", "enable", "true", "1":
 			ctx.Config.SetAntiCall(true)
-			_ = ctx.Config.Save()
+			if err := ctx.Config.Save(); err != nil {
+				util.Warn("Config", "Gagal menyimpan config anticall: %v", err)
+			}
 			return ctx.Reply("*Anti-Call:* `on`")
 
 		case "off", "disable", "false", "0":
 			ctx.Config.SetAntiCall(false)
-			_ = ctx.Config.Save()
+			if err := ctx.Config.Save(); err != nil {
+				util.Warn("Config", "Gagal menyimpan config anticall: %v", err)
+			}
 			return ctx.Reply("*Anti-Call:* `off`")
 
 		case "status":
@@ -48,7 +53,9 @@ func handleAntiCall(ctx *command.Context) error {
 	}
 
 	enabled := ctx.Config.ToggleAntiCall()
-	_ = ctx.Config.Save()
+	if err := ctx.Config.Save(); err != nil {
+		util.Warn("Config", "Gagal menyimpan config anticall: %v", err)
+	}
 	status := "off"
 	if enabled {
 		status = "on"
