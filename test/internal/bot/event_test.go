@@ -1,7 +1,7 @@
 package bot_test
 
 import (
-	"gowa/internal/bot"
+	"gowa/internal/bot/event"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,7 +41,7 @@ func TestParseCommandInput(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			trig, args, rawArgs, isShort, ok := bot.ParseCommandInput(tc.raw, tc.prefix, tc.isOwner)
+			trig, args, rawArgs, isShort, ok := event.ParseCommandInput(tc.raw, tc.prefix, tc.isOwner)
 			if ok != tc.wantOK || trig != tc.wantTrigger || len(args) != tc.wantArgsLen || rawArgs != tc.wantRawArgs || isShort != tc.wantShort {
 				t.Errorf("got (%q, %v, %q, %v, %v), want (%q, len=%d, %q, %v, %v)",
 					trig, args, rawArgs, isShort, ok,
@@ -52,19 +52,19 @@ func TestParseCommandInput(t *testing.T) {
 }
 
 func TestIsDeleteReaction(t *testing.T) {
-	if !bot.IsDeleteReaction("❌", "❌") {
+	if !event.IsDeleteReaction("❌", "❌") {
 		t.Error("expected ❌ to match")
 	}
-	if !bot.IsDeleteReaction("✖️", "❌") {
+	if !event.IsDeleteReaction("✖️", "❌") {
 		t.Error("expected ✖️ to match default ❌")
 	}
-	if !bot.IsDeleteReaction("x", "") {
+	if !event.IsDeleteReaction("x", "") {
 		t.Error("expected x to match empty default")
 	}
-	if bot.IsDeleteReaction("👍", "❌") {
+	if event.IsDeleteReaction("👍", "❌") {
 		t.Error("expected 👍 not to match ❌")
 	}
-	if bot.IsDeleteReaction("", "❌") {
+	if event.IsDeleteReaction("", "❌") {
 		t.Error("expected empty reaction not to match")
 	}
 }
@@ -77,49 +77,49 @@ func TestResolveReactionTarget(t *testing.T) {
 	groupJID := types.NewJID("120363000000000", types.GroupServer)
 
 	t.Run("private: bot reacts to own message", func(t *testing.T) {
-		isBot, sender := bot.ResolveReactionTarget(false, true, true, "", ownID, peerJID, ownID, ownLID)
+		isBot, sender := event.ResolveReactionTarget(false, true, true, "", ownID, peerJID, ownID, ownLID)
 		if !isBot || !sender.IsEmpty() {
 			t.Errorf("got (%v, %s), want (true, empty)", isBot, sender)
 		}
 	})
 
 	t.Run("private: bot reacts to peer message", func(t *testing.T) {
-		isBot, sender := bot.ResolveReactionTarget(false, true, false, "", ownID, peerJID, ownID, ownLID)
+		isBot, sender := event.ResolveReactionTarget(false, true, false, "", ownID, peerJID, ownID, ownLID)
 		if isBot || sender != peerJID {
 			t.Errorf("got (%v, %s), want (false, %s)", isBot, sender, peerJID)
 		}
 	})
 
 	t.Run("private: peer reacts to bot message", func(t *testing.T) {
-		isBot, sender := bot.ResolveReactionTarget(false, false, false, "", peerJID, peerJID, ownID, ownLID)
+		isBot, sender := event.ResolveReactionTarget(false, false, false, "", peerJID, peerJID, ownID, ownLID)
 		if !isBot || !sender.IsEmpty() {
 			t.Errorf("got (%v, %s), want (true, empty)", isBot, sender)
 		}
 	})
 
 	t.Run("private: peer reacts to own message", func(t *testing.T) {
-		isBot, sender := bot.ResolveReactionTarget(false, false, true, "", peerJID, peerJID, ownID, ownLID)
+		isBot, sender := event.ResolveReactionTarget(false, false, true, "", peerJID, peerJID, ownID, ownLID)
 		if isBot || sender != peerJID {
 			t.Errorf("got (%v, %s), want (false, %s)", isBot, sender, peerJID)
 		}
 	})
 
 	t.Run("group: peer reacts to bot message via LID participant", func(t *testing.T) {
-		isBot, sender := bot.ResolveReactionTarget(true, false, false, ownLID.String(), peerJID, groupJID, ownID, ownLID)
+		isBot, sender := event.ResolveReactionTarget(true, false, false, ownLID.String(), peerJID, groupJID, ownID, ownLID)
 		if !isBot || !sender.IsEmpty() {
 			t.Errorf("got (%v, %s), want (true, empty)", isBot, sender)
 		}
 	})
 
 	t.Run("group: peer reacts to other user message", func(t *testing.T) {
-		isBot, sender := bot.ResolveReactionTarget(true, false, false, otherJID.String(), peerJID, groupJID, ownID, ownLID)
+		isBot, sender := event.ResolveReactionTarget(true, false, false, otherJID.String(), peerJID, groupJID, ownID, ownLID)
 		if isBot || sender != otherJID {
 			t.Errorf("got (%v, %s), want (false, %s)", isBot, sender, otherJID)
 		}
 	})
 
 	t.Run("group: peer reacts to their own message (key.FromMe=true, no participant)", func(t *testing.T) {
-		isBot, sender := bot.ResolveReactionTarget(true, false, true, "", peerJID, groupJID, ownID, ownLID)
+		isBot, sender := event.ResolveReactionTarget(true, false, true, "", peerJID, groupJID, ownID, ownLID)
 		if isBot || sender != peerJID {
 			t.Errorf("got (%v, %s), want (false, %s)", isBot, sender, peerJID)
 		}
@@ -127,7 +127,7 @@ func TestResolveReactionTarget(t *testing.T) {
 }
 
 func TestWorkerPoolBoundedAndShutdown(t *testing.T) {
-	pool := bot.NewWorkerPool(2)
+	pool := event.NewWorkerPool(2)
 
 	gate := make(chan struct{})
 	started := make(chan struct{}, 20)
@@ -178,13 +178,13 @@ func TestWorkerPoolBoundedAndShutdown(t *testing.T) {
 }
 
 func TestCleanPhoneNumberAndFormatPairingCode(t *testing.T) {
-	if got := bot.CleanPhoneNumber("0812-3456-7890"); got != "6281234567890" {
+	if got := event.CleanPhoneNumber("0812-3456-7890"); got != "6281234567890" {
 		t.Errorf("cleanPhoneNumber = %q, want 6281234567890", got)
 	}
-	if got := bot.CleanPhoneNumber("+62 895 4166 02000"); got != "62895416602000" {
+	if got := event.CleanPhoneNumber("+62 895 4166 02000"); got != "62895416602000" {
 		t.Errorf("cleanPhoneNumber = %q, want 62895416602000", got)
 	}
-	if got := bot.FormatPairingCode("ABCD1234"); got != "ABCD-1234" {
+	if got := event.FormatPairingCode("ABCD1234"); got != "ABCD-1234" {
 		t.Errorf("formatPairingCode = %q, want ABCD-1234", got)
 	}
 }

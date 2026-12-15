@@ -1,7 +1,7 @@
 package group_test
 
 import (
-	"gowa/cmd/group/shared"
+	"gowa/cmd/group"
 	"testing"
 
 	"go.mau.fi/whatsmeow/types"
@@ -18,7 +18,7 @@ func TestCleanGroupPhone(t *testing.T) {
 		{"abc", ""},
 	}
 	for _, tc := range tests {
-		if got := shared.CleanGroupPhone(tc.in); got != tc.want {
+		if got := group.CleanGroupPhone(tc.in); got != tc.want {
 			t.Errorf("cleanGroupPhone(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -35,18 +35,18 @@ func TestMatchesAnyUserAndCollectMentions(t *testing.T) {
 		JID: types.NewJID("628222222222", types.DefaultUserServer),
 	}
 
-	if !shared.MatchesAnyUser(p1, "123456") {
+	if !group.MatchesAnyUser(p1, "123456") {
 		t.Error("expected match on LID user")
 	}
-	if !shared.MatchesAnyUser(p1, "628111111111") {
+	if !group.MatchesAnyUser(p1, "628111111111") {
 		t.Error("expected match on PhoneNumber user")
 	}
-	if shared.MatchesAnyUser(p1, "999999") {
+	if group.MatchesAnyUser(p1, "999999") {
 		t.Error("unexpected match for unrelated user")
 	}
 
 	info := &types.GroupInfo{Participants: []types.GroupParticipant{p1, p2}}
-	mentions := shared.CollectAllMentions(info)
+	mentions := group.CollectAllMentions(info)
 	if len(mentions) != 2 {
 		t.Fatalf("collectAllMentions len = %d, want 2", len(mentions))
 	}

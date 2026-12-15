@@ -1,7 +1,7 @@
 package system_test
 
 import (
-	_ "gowa/cmd/system/os"
+	_ "gowa/cmd/system"
 	"strings"
 	"testing"
 

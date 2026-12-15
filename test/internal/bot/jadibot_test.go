@@ -3,6 +3,7 @@ package bot_test
 import (
 	"context"
 	"gowa/internal/bot"
+	"gowa/internal/bot/event"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,20 +13,20 @@ import (
 )
 
 func TestSubBotBlocksShellShortcut(t *testing.T) {
-	trig, _, _, _, ok := bot.ParseCommandInputWithOptions("$ ls -la", ".", true, false)
+	trig, _, _, _, ok := event.ParseCommandInputWithOptions("$ ls -la", ".", true, false)
 	if !ok || trig != "$" {
 		t.Fatalf("main bot owner should be allowed $ shortcut, got ok=%v trig=%q", ok, trig)
 	}
 
-	trig, _, _, _, ok = bot.ParseCommandInputWithOptions("$ ls -la", ".", true, true)
+	trig, _, _, _, ok = event.ParseCommandInputWithOptions("$ ls -la", ".", true, true)
 	if ok || trig != "" {
 		t.Fatalf("sub-bot must NEVER allow $ shortcut even for sub-bot owner, got ok=%v trig=%q", ok, trig)
 	}
 }
 
 func TestClientStateIsolation(t *testing.T) {
-	mainState := bot.NewClientState("MAIN")
-	subState := bot.NewClientState("SUB")
+	mainState := event.NewClientState("MAIN")
+	subState := event.NewClientState("SUB")
 
 	mainState.SetOfflineSyncing(true)
 	if subState.IsOfflineSyncing() {

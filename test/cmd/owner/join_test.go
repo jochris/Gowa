@@ -1,7 +1,7 @@
 package owner_test
 
 import (
-	"gowa/cmd/owner/join"
+	"gowa/cmd/owner"
 	"testing"
 )
 
@@ -19,7 +19,7 @@ func TestParseGroupInviteCode(t *testing.T) {
 		{"", "", false},
 	}
 	for _, tc := range tests {
-		got, ok := join.ParseGroupInviteCode(tc.input)
+		got, ok := owner.ParseGroupInviteCode(tc.input)
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("parseGroupInviteCode(%q) = (%q, %v), want (%q, %v)", tc.input, got, ok, tc.want, tc.ok)
 		}

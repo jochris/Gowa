@@ -1,7 +1,7 @@
 package bot_test
 
 import (
-	"gowa/internal/bot"
+	"gowa/internal/bot/event"
 	"testing"
 
 	waProto "go.mau.fi/whatsmeow/proto/waE2E"
@@ -45,7 +45,7 @@ func TestExtractButtonResponse(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := bot.ExtractMessageText(tc.msg); got != tc.want {
+			if got := event.ExtractMessageText(tc.msg); got != tc.want {
 				t.Fatalf("extractMessageText = %q, mau %q", got, tc.want)
 			}
 		})

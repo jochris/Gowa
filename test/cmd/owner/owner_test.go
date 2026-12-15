@@ -1,7 +1,7 @@
 package owner_test
 
 import (
-	"gowa/cmd/owner/sw"
+	"gowa/cmd/owner"
 	"testing"
 )
 
@@ -21,7 +21,7 @@ func TestClassifyDocMedia(t *testing.T) {
 		{"application/pdf", "laporan.pdf", ""},
 	}
 	for _, tc := range tests {
-		if got := sw.ClassifyDocMedia(tc.mime, tc.file); got != tc.want {
+		if got := owner.ClassifyDocMedia(tc.mime, tc.file); got != tc.want {
 			t.Errorf("classifyDocMedia(%q, %q) = %q, want %q", tc.mime, tc.file, got, tc.want)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gowa/internal/bot/event"
 	"gowa/internal/command"
 	"gowa/internal/storage"
 	"gowa/internal/util"
@@ -32,7 +33,7 @@ type subBotInstance struct {
 	client         *whatsmeow.Client
 	container      *sqlstore.Container
 	sentCache      *command.SentCache
-	state          *ClientState
+	state          *event.ClientState
 	stopNodeFilter context.CancelFunc
 
 	connected atomic.Bool
@@ -53,8 +54,8 @@ func (sb *subBotInstance) cancelPairingTimer() {
 
 func (sb *subBotInstance) closeResources() {
 	sb.cancelPairingTimer()
-	if sb.state != nil && sb.state.warmer != nil {
-		sb.state.warmer.Cancel()
+	if sb.state != nil && sb.state.Warmer != nil {
+		sb.state.Warmer.Cancel()
 	}
 	if sb.sentCache != nil {
 		sb.sentCache.Stop()
@@ -73,7 +74,7 @@ func (sb *subBotInstance) closeResources() {
 type SubBotManager struct {
 	mainCfg    *storage.Config
 	mainClient *whatsmeow.Client
-	pool       *WorkerPool
+	pool       *event.WorkerPool
 	baseDir    string
 	maxSubBots int
 
@@ -81,7 +82,7 @@ type SubBotManager struct {
 	bots map[string]*subBotInstance
 }
 
-func NewSubBotManager(mainCfg *storage.Config, mainClient *whatsmeow.Client, pool *WorkerPool) *SubBotManager {
+func NewSubBotManager(mainCfg *storage.Config, mainClient *whatsmeow.Client, pool *event.WorkerPool) *SubBotManager {
 	baseDir := "jadibot"
 	if filepath.IsAbs(mainCfg.DBPath) {
 		baseDir = filepath.Join(filepath.Dir(mainCfg.DBPath), "jadibot")
@@ -197,7 +198,7 @@ func (m *SubBotManager) createInstance(ctx context.Context, phone, requestedBy s
 	client.DisableManualHistorySyncReceipt = false
 
 	sentCache := command.NewSentCache()
-	state := NewClientState("WARMER/" + phone)
+	state := event.NewClientState("WARMER/" + phone)
 	nodeCtx, nodeCancel := context.WithCancel(context.Background())
 
 	sb := &subBotInstance{
@@ -215,8 +216,8 @@ func (m *SubBotManager) createInstance(ctx context.Context, phone, requestedBy s
 		sb.paired.Store(true)
 	}
 
-	InstallNodeFilter(nodeCtx, client, subCfg, state)
-	client.AddEventHandler(EventHandler(EventHandlerOptions{
+	event.InstallNodeFilter(nodeCtx, client, subCfg, state)
+	client.AddEventHandler(event.Handler(event.HandlerOptions{
 		Client:    client,
 		Config:    subCfg,
 		Pool:      m.pool,
@@ -257,13 +258,13 @@ func (m *SubBotManager) createInstance(ctx context.Context, phone, requestedBy s
 }
 
 func (m *SubBotManager) StartPairing(ctx context.Context, rawPhone, requestedBy string) (string, error) {
-	phone := CleanPhoneNumber(rawPhone)
+	phone := event.CleanPhoneNumber(rawPhone)
 	if len(phone) < 9 || len(phone) > 15 {
 		return "", fmt.Errorf("format nomor telepon tidak valid: %q", rawPhone)
 	}
 
 	if m.mainClient != nil && m.mainClient.Store != nil && m.mainClient.Store.ID != nil {
-		if CleanPhoneNumber(m.mainClient.Store.ID.User) == phone {
+		if event.CleanPhoneNumber(m.mainClient.Store.ID.User) == phone {
 			return "", fmt.Errorf("nomor %s sudah menjadi bot utama", phone)
 		}
 	}
@@ -355,13 +356,13 @@ func (m *SubBotManager) StartPairing(ctx context.Context, rawPhone, requestedBy 
 	})
 	sb.timerMu.Unlock()
 
-	formatted := FormatPairingCode(code)
+	formatted := event.FormatPairingCode(code)
 	util.Info("JadiBot", "Kode pairing dibuat untuk sub-bot %s (diminta oleh %s)", phone, requestedBy)
 	return formatted, nil
 }
 
 func (m *SubBotManager) Stop(rawPhone string, deleteSession bool) error {
-	phone := CleanPhoneNumber(rawPhone)
+	phone := event.CleanPhoneNumber(rawPhone)
 	if phone == "" {
 		return fmt.Errorf("nomor sub-bot tidak valid")
 	}
@@ -426,7 +427,7 @@ func (m *SubBotManager) RestoreSaved(ctx context.Context) {
 			continue
 		}
 		phone := entry.Name()
-		if clean := CleanPhoneNumber(phone); clean != phone || len(phone) < 9 {
+		if clean := event.CleanPhoneNumber(phone); clean != phone || len(phone) < 9 {
 			continue
 		}
 		if _, err := os.Stat(m.sessionDBPath(phone)); err == nil {

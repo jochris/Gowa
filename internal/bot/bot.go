@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"gowa/internal/bot/event"
 	"gowa/internal/command"
 	"gowa/internal/storage"
 	"gowa/internal/util"
@@ -25,9 +26,9 @@ type Bot struct {
 	Config         *storage.Config
 	Client         *whatsmeow.Client
 	Container      *sqlstore.Container
-	Pool           *WorkerPool
+	Pool           *event.WorkerPool
 	SentCache      *command.SentCache
-	State          *ClientState
+	State          *event.ClientState
 	SubBots        *SubBotManager
 	stopNodeFilter context.CancelFunc
 }
@@ -60,14 +61,14 @@ func New(cfg *storage.Config) (*Bot, error) {
 
 	debug.SetGCPercent(60)
 
-	pool := NewWorkerPool(128)
+	pool := event.NewWorkerPool(128)
 	sentCache := command.NewSentCache()
-	state := NewClientState("WARMER")
+	state := event.NewClientState("WARMER")
 	subBots := NewSubBotManager(cfg, client, pool)
 
 	nodeFilterCtx, nodeFilterCancel := context.WithCancel(context.Background())
-	InstallNodeFilter(nodeFilterCtx, client, cfg, state)
-	client.AddEventHandler(EventHandler(EventHandlerOptions{
+	event.InstallNodeFilter(nodeFilterCtx, client, cfg, state)
+	client.AddEventHandler(event.Handler(event.HandlerOptions{
 		Client:    client,
 		Config:    cfg,
 		Pool:      pool,
@@ -157,8 +158,8 @@ func (b *Bot) Start() error {
 
 	fmt.Println()
 	util.Info("Shutdown", "Mematikan bot dan membersihkan proses...")
-	if b.State != nil && b.State.warmer != nil {
-		b.State.warmer.Cancel()
+	if b.State != nil && b.State.Warmer != nil {
+		b.State.Warmer.Cancel()
 	}
 	if b.SubBots != nil {
 		b.SubBots.StopAll()
@@ -236,7 +237,7 @@ func (b *Bot) handlePairing(ctx context.Context) error {
 		phoneNumber = strings.TrimSpace(input)
 	}
 
-	phoneNumber = CleanPhoneNumber(phoneNumber)
+	phoneNumber = event.CleanPhoneNumber(phoneNumber)
 	if phoneNumber == "" {
 		return fmt.Errorf("nomor telepon tidak valid")
 	}
@@ -247,7 +248,7 @@ func (b *Bot) handlePairing(ctx context.Context) error {
 		return fmt.Errorf("gagal meminta pairing code: %w", err)
 	}
 
-	formattedCode := FormatPairingCode(code)
+	formattedCode := event.FormatPairingCode(code)
 
 	fmt.Println()
 	fmt.Println("╔══════════════════════════════════════════════════════════╗")
@@ -263,26 +264,4 @@ func (b *Bot) handlePairing(ctx context.Context) error {
 	fmt.Println("╚══════════════════════════════════════════════════════════╝")
 	fmt.Println()
 	return nil
-}
-
-func CleanPhoneNumber(phone string) string {
-	var digits strings.Builder
-	for _, r := range phone {
-		if r >= '0' && r <= '9' {
-			digits.WriteRune(r)
-		}
-	}
-	s := digits.String()
-	if strings.HasPrefix(s, "08") {
-		s = "628" + strings.TrimPrefix(s, "08")
-	}
-	return s
-}
-
-func FormatPairingCode(code string) string {
-	cleaned := strings.ReplaceAll(code, "-", "")
-	if len(cleaned) == 8 {
-		return cleaned[:4] + "-" + cleaned[4:]
-	}
-	return code
 }
