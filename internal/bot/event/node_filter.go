@@ -112,6 +112,7 @@ func InstallNodeFilter(stopCtx context.Context, client *whatsmeow.Client, cfg *s
 
 	writableMap := reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem()
 	handlerType := field.Type().Elem()
+	//lint:ignore SA1019 fast ack path needs whatsmeow internals; no public replacement
 	internals := client.DangerousInternals()
 
 	ackCh := make(chan ackTask, 4096)

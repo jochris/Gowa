@@ -113,7 +113,7 @@ func handleGroupControl(ctx *command.Context) error {
 		if rest == "" {
 			return ctx.Reply(fmt.Sprintf("❌ Masukkan deskripsi grup baru.\n*Contoh:* `%sgroup desc Dilarang spam!`", ctx.BotPrefix))
 		}
-		if err := ctx.Client.SetGroupDescription(opCtx, ctx.Chat, rest); err != nil {
+		if err := ctx.Client.SetGroupTopic(opCtx, ctx.Chat, "", "", rest); err != nil {
 			return ctx.Reply("❌ Gagal mengubah deskripsi grup: " + err.Error())
 		}
 		return ctx.Reply("✅ Deskripsi grup berhasil diperbarui.")

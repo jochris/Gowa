@@ -282,25 +282,6 @@ func percent(part, total float64) string {
 	return fmt.Sprintf("%.1f%%", part/total*100)
 }
 
-func diskUsage(path string) string {
-	out, err := exec.Command("df", "-Pk", path).Output()
-	if err != nil {
-		return "N/A"
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) < 2 {
-		return "N/A"
-	}
-	fields := strings.Fields(lines[len(lines)-1])
-	if len(fields) < 6 {
-		return "N/A"
-	}
-	totalKB, _ := strconv.ParseFloat(fields[1], 64)
-	usedKB, _ := strconv.ParseFloat(fields[2], 64)
-	freeKB, _ := strconv.ParseFloat(fields[3], 64)
-	return fmt.Sprintf("%s / %s (%s), free %s", formatKB(usedKB), formatKB(totalKB), percent(usedKB, totalKB), formatKB(freeKB))
-}
-
 // diskUsageSized reports actual used bytes against a chosen partition size
 // in GiB, matching Nathan's selected server spec.
 func diskUsageSized(path string, totalGiB float64) string {
