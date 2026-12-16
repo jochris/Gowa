@@ -126,6 +126,9 @@ func (c *Context) GetContextInfo() *waProto.ContextInfo {
 	if vid := msg.GetVideoMessage(); vid != nil && vid.GetContextInfo() != nil {
 		return vid.GetContextInfo()
 	}
+	if aud := msg.GetAudioMessage(); aud != nil && aud.GetContextInfo() != nil {
+		return aud.GetContextInfo()
+	}
 	if doc := msg.GetDocumentMessage(); doc != nil && doc.GetContextInfo() != nil {
 		return doc.GetContextInfo()
 	}

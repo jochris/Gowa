@@ -8,6 +8,7 @@ import (
 
 	"gowa/internal/command"
 
+	"go.mau.fi/whatsmeow"
 	waProto "go.mau.fi/whatsmeow/proto/waE2E"
 	"google.golang.org/protobuf/proto"
 )
@@ -41,17 +42,19 @@ func handleHidetag(ctx *command.Context) error {
 		return ctx.Reply("❌ Perintah ini hanya untuk admin grup atau owner bot.")
 	}
 
+	mentions := CollectAllMentions(acc.Info)
 	text := strings.TrimSpace(ctx.RawArgs)
-	if text == "" {
-		if quoted := ctx.GetQuotedMessage(); quoted != nil {
-			text = extractTextFromQuoted(quoted)
-		}
+	quoted := ctx.GetQuotedMessage()
+	if media, ok := DetectQuotedMedia(quoted); ok {
+		return sendHidetagMedia(ctx, quoted, media, text, mentions)
+	}
+	if text == "" && quoted != nil {
+		text = extractTextFromQuoted(quoted)
 	}
 	if text == "" {
-		text = "📢 Pengumuman Grup"
+		text = "\u200e"
 	}
 
-	mentions := CollectAllMentions(acc.Info)
 	msg := &waProto.Message{
 		ExtendedTextMessage: &waProto.ExtendedTextMessage{
 			Text: proto.String(text),
@@ -143,4 +146,102 @@ func extractTextFromQuoted(msg *waProto.Message) string {
 		return strings.TrimSpace(doc.GetCaption())
 	}
 	return ""
+}
+
+type QuotedMediaKind string
+
+const (
+	QuotedMediaImage QuotedMediaKind = "image"
+	QuotedMediaVideo QuotedMediaKind = "video"
+	QuotedMediaAudio QuotedMediaKind = "audio"
+)
+
+type QuotedMedia struct {
+	Kind     QuotedMediaKind
+	Mimetype string
+	Caption  string
+	PTT      bool
+	Seconds  uint32
+}
+
+func DetectQuotedMedia(msg *waProto.Message) (*QuotedMedia, bool) {
+	msg = command.UnwrapMessage(msg)
+	if msg == nil {
+		return nil, false
+	}
+	if img := msg.GetImageMessage(); img != nil {
+		return &QuotedMedia{Kind: QuotedMediaImage, Mimetype: img.GetMimetype(), Caption: img.GetCaption()}, true
+	}
+	if vid := msg.GetVideoMessage(); vid != nil {
+		return &QuotedMedia{Kind: QuotedMediaVideo, Mimetype: vid.GetMimetype(), Caption: vid.GetCaption(), Seconds: vid.GetSeconds()}, true
+	}
+	if aud := msg.GetAudioMessage(); aud != nil {
+		return &QuotedMedia{Kind: QuotedMediaAudio, Mimetype: aud.GetMimetype(), PTT: aud.GetPTT(), Seconds: aud.GetSeconds()}, true
+	}
+	return nil, false
+}
+
+func sendHidetagMedia(ctx *command.Context, quoted *waProto.Message, media *QuotedMedia, caption string, mentions []string) error {
+	if caption == "" {
+		caption = strings.TrimSpace(media.Caption)
+	}
+	data, err := ctx.DownloadMedia(quoted)
+	if err != nil {
+		return ctx.Reply("❌ Gagal mengunduh media: " + err.Error())
+	}
+	ci := &waProto.ContextInfo{MentionedJID: mentions}
+	msg := &waProto.Message{}
+	switch media.Kind {
+	case QuotedMediaImage:
+		resp, err := ctx.UploadMedia(data, whatsmeow.MediaImage, "gambar", 60*time.Second)
+		if err != nil {
+			return ctx.Reply("❌ " + err.Error())
+		}
+		mime := media.Mimetype
+		if mime == "" {
+			mime = "image/jpeg"
+		}
+		msg.ImageMessage = &waProto.ImageMessage{
+			Caption: proto.String(caption), Mimetype: proto.String(mime),
+			URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256,
+			FileLength: &resp.FileLength, ContextInfo: ci,
+		}
+	case QuotedMediaVideo:
+		resp, err := ctx.UploadMedia(data, whatsmeow.MediaVideo, "video", 90*time.Second)
+		if err != nil {
+			return ctx.Reply("❌ " + err.Error())
+		}
+		mime := media.Mimetype
+		if mime == "" {
+			mime = "video/mp4"
+		}
+		msg.VideoMessage = &waProto.VideoMessage{
+			Caption: proto.String(caption), Mimetype: proto.String(mime),
+			URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256,
+			FileLength: &resp.FileLength, Seconds: proto.Uint32(media.Seconds), ContextInfo: ci,
+		}
+	case QuotedMediaAudio:
+		resp, err := ctx.UploadMedia(data, whatsmeow.MediaAudio, "audio", 60*time.Second)
+		if err != nil {
+			return ctx.Reply("❌ " + err.Error())
+		}
+		mime := media.Mimetype
+		if mime == "" {
+			mime = "audio/ogg; codecs=opus"
+		}
+		msg.AudioMessage = &waProto.AudioMessage{
+			Mimetype: proto.String(mime), PTT: proto.Bool(media.PTT),
+			URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256,
+			FileLength: &resp.FileLength, Seconds: proto.Uint32(media.Seconds), ContextInfo: ci,
+		}
+	default:
+		return ctx.Reply("❌ Media tidak didukung.")
+	}
+	if err := ctx.SendInternal(ctx.Chat, msg); err != nil {
+		return ctx.Reply("❌ Gagal mengirim hidetag: " + err.Error())
+	}
+	return nil
 }
