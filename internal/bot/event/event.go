@@ -40,6 +40,7 @@ func Handler(opts HandlerOptions) func(any) {
 	if opts.IsSubBot && opts.SubBotID != "" {
 		logPrefix = "[SubBot:" + opts.SubBotID + "] "
 	}
+	presence := newClientPresenceKeeper(opts.Client, logPrefix)
 
 	return func(rawEvt any) {
 		switch evt := rawEvt.(type) {
@@ -76,24 +77,28 @@ func Handler(opts HandlerOptions) func(any) {
 			util.RecordConnect()
 			opts.State.setConnectedNow()
 			util.Success("Network", "%sWhatsApp Web WebSocket berhasil terhubung!", logPrefix)
+			presence.Start()
 			opts.State.Warmer.Schedule(opts.Client, 12*time.Second)
 			if opts.OnConnected != nil {
 				opts.OnConnected()
 			}
 
 		case *events.Disconnected:
+			presence.Stop()
 			util.RecordDisconnect()
 			if opts.OnDisconnected != nil {
 				opts.OnDisconnected()
 			}
 
 		case *events.LoggedOut:
+			presence.Stop()
 			util.Warn("Session", "%sSesi WhatsApp bot telah di-logout.", logPrefix)
 			if opts.OnLoggedOut != nil {
 				opts.OnLoggedOut()
 			}
 
 		case *events.StreamReplaced:
+			presence.Stop()
 			util.Warn("Session", "%sSesi WhatsApp digantikan oleh koneksi lain.", logPrefix)
 			if opts.OnReplaced != nil {
 				opts.OnReplaced()
