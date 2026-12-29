@@ -23,7 +23,7 @@ func TestOSCommandRegistered(t *testing.T) {
 
 func TestDetailedSystemReportSections(t *testing.T) {
 	report := util.GetDetailedSystemReport()
-	for _, want := range []string{"Server Information", "*System*", "*CPU & GPU*", "AMD Ryzen 5 5600", "RTX 3060", "*Memory*", "64.00 GiB", "*Storage*", "SSD NVMe", "*Bot Runtime*"} {
+	for _, want := range []string{"Server Information", "*System*", "*CPU & GPU*", "*Processor:*", "*GPU:*", "*Memory*", "*RAM:*", "*Storage*", "*Hostname:*", "*Bot Runtime*"} {
 		if !strings.Contains(report, want) {
 			t.Fatalf("report missing %q:\n%s", want, report)
 		}

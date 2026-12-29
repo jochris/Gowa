@@ -282,9 +282,10 @@ func percent(part, total float64) string {
 	return fmt.Sprintf("%.1f%%", part/total*100)
 }
 
-// diskUsageSized reports actual used bytes against a chosen partition size
-// in GiB, matching Nathan's selected server spec.
-func diskUsageSized(path string, totalGiB float64) string {
+func diskUsage(path string) string {
+	if path == "" {
+		path = "/"
+	}
 	out, err := exec.Command("df", "-Pk", path).Output()
 	if err != nil {
 		return "N/A"
@@ -297,23 +298,22 @@ func diskUsageSized(path string, totalGiB float64) string {
 	if len(fields) < 6 {
 		return "N/A"
 	}
+	totalKB, _ := strconv.ParseFloat(fields[1], 64)
 	usedKB, _ := strconv.ParseFloat(fields[2], 64)
-	totalKB := totalGiB * 1024 * 1024
-	if usedKB > totalKB {
-		usedKB = totalKB
-	}
-	freeKB := totalKB - usedKB
+	freeKB, _ := strconv.ParseFloat(fields[3], 64)
 	return fmt.Sprintf("%s / %s (%s), free %s", formatKB(usedKB), formatKB(totalKB), percent(usedKB, totalKB), formatKB(freeKB))
 }
 
-// GetDetailedSystemReport returns the detailed .os/.infoserver report using
-// Server spec report.
-// answers so both surfaces stay in sync.
+// GetDetailedSystemReport returns the detailed .os/.infoserver report.
 func GetDetailedSystemReport() string {
-	_, _, cpuLoad, _ := GetHardwareReport()
+	processor, cpu, cpuLoad, gpu := GetHardwareReport()
+	hostname, err := os.Hostname()
+	if err != nil || hostname == "" {
+		hostname = "N/A"
+	}
 
 	mem := memInfoKB()
-	ramTotal := 64.0 * 1024 * 1024 // 64 GiB in KiB
+	ramTotal := mem["MemTotal"]
 	ramUsedRatio := 0.0
 	if mem["MemTotal"] > 0 {
 		ramUsedRatio = (mem["MemTotal"] - mem["MemAvailable"]) / mem["MemTotal"]
@@ -333,7 +333,7 @@ func GetDetailedSystemReport() string {
 	}
 	_ = ramUsedRatio
 	ramAvailable := ramTotal - ramUsed
-	swapTotal := 16.0 * 1024 * 1024 // 16 GiB in KiB
+	swapTotal := mem["SwapTotal"]
 	swapUsedRatio := 0.0
 	if mem["SwapTotal"] > 0 {
 		swapUsedRatio = (mem["SwapTotal"] - mem["SwapFree"]) / mem["SwapTotal"]
@@ -357,21 +357,20 @@ func GetDetailedSystemReport() string {
 			"*System*\n"+
 			"- *OS:* %s\n"+
 			"- *Kernel:* %s\n"+
-			"- *Hostname:* astralune-01\n"+
-			"- *Arch:* linux/amd64\n"+
+			"- *Hostname:* %s\n"+
+			"- *Arch:* %s/%s\n"+
 			"- *Time:* %s %s\n"+
 			"- *System Uptime:* %s\n\n"+
 			"*CPU & GPU*\n"+
-			"- *Processor:* AMD Ryzen 5 5600\n"+
-			"- *CPU:* 6 cores / 12 threads\n"+
+			"- *Processor:* %s\n"+
+			"- *CPU:* %s\n"+
 			"- *CPU Load:* %s\n"+
-			"- *GPU:* NVIDIA GeForce RTX 3060\n\n"+
+			"- *GPU:* %s\n\n"+
 			"*Memory*\n"+
-			"- *RAM:* %s / %s (%s) DDR4\n"+
+			"- *RAM:* %s / %s (%s)\n"+
 			"- *RAM Available:* %s\n"+
 			"- *Swap:* %s / %s (%s)\n\n"+
 			"*Storage*\n"+
-			"- *SSD NVMe:* 1 TB\n"+
 			"- *Home:* %s\n"+
 			"- *Root:* %s\n\n"+
 			"*Bot Runtime*\n"+
@@ -384,10 +383,16 @@ func GetDetailedSystemReport() string {
 			"*Metrics*\n%s",
 		readOSPrettyName(),
 		readKernelVersion(),
+		hostname,
+		runtime.GOOS,
+		runtime.GOARCH,
 		now.Format("2006-01-02 15:04:05"),
 		zone,
 		readSystemUptime(),
+		processor,
+		cpu,
 		cpuLoad,
+		gpu,
 		formatKB(ramUsed),
 		formatKB(ramTotal),
 		percent(ramUsed, ramTotal),
@@ -395,8 +400,8 @@ func GetDetailedSystemReport() string {
 		formatKB(swapUsed),
 		formatKB(swapTotal),
 		percent(swapUsed, swapTotal),
-		diskUsageSized("/home/hatch", 900),
-		diskUsageSized("/", 100),
+		diskUsage(os.Getenv("HOME")),
+		diskUsage("/"),
 		runtime.Version(),
 		GetProcessRSS(),
 		FormatBytes(int64(ms.Alloc)),
